@@ -41,14 +41,24 @@ BCF.patch._release = function (record) {
     if (record.released) return;
     record.handler = null;
     if (record.target[record.name] === record.wrapper) {
-        record.target[record.name] = BCF.patch._unwrapInactive(record.original);
+        if (record.inherited) {
+            // The method was inherited when we wrapped it (CitationField gets
+            // setText from Field). Assigning the saved function back would pin
+            // a copy of whatever the parent held at wrap time onto the
+            // subclass, where it would shadow every later patch of the parent.
+            delete record.target[record.name];
+        } else {
+            record.target[record.name] = BCF.patch._unwrapInactive(record.original);
+        }
     } else {
         BCF.diag.event("patch", record.key + " changed by another patch; retired wrapper left inactive");
     }
     if (record.target[record.marker] === record && record.target[record.name] !== record.wrapper) {
         // Keep identity metadata while buried under a foreign wrapper. A later
         // instance can retire it without guessing what the foreign code calls.
-        if (record.target[record.name] === BCF.patch._unwrapInactive(record.original)) {
+        if (record.inherited
+            ? !Object.prototype.hasOwnProperty.call(record.target, record.name)
+            : record.target[record.name] === BCF.patch._unwrapInactive(record.original)) {
             delete record.target[record.marker];
         }
     }
@@ -68,9 +78,10 @@ BCF.patch._wrap = function (target, name, key, makeHandler) {
         BCF.patch._release(previous);
     }
     var original = BCF.patch._unwrapInactive(target[name]);
+    var inherited = !Object.prototype.hasOwnProperty.call(target, name);
     var record = { protocol: "bcf-hook-v1", target: target, name: name,
         marker: marker, key: key, original: original, handler: null, wrapper: null,
-        lifetime: BCF.patch._lifetime };
+        inherited: inherited, lifetime: BCF.patch._lifetime };
     var wrapper = function () {
         var handler = record.handler;
         return (handler || original).apply(this, arguments);
@@ -134,6 +145,9 @@ BCF.patch._installFieldPatch = function () {
         return;
     }
     var Field = Zotero.Integration.Field;
+    // Versions through 1.3.3 could leave an own setText (their dead wrapper)
+    // on CitationField.prototype after shutdown; clear it before patching.
+    BCF.patch._removeStaleFieldWrappers();
     // Legacy booleans do not identify the live function. Recovering from one
     // could erase another plugin's wrapper. Leave it untouched until restart.
     if (Field.prototype.__lcfPatched && !Field.prototype.__bcfHook_fieldSetText) {
@@ -162,6 +176,8 @@ BCF.patch._installFieldPatch = function () {
     });
     patchMod._orig = record.original;
     patchMod._wrapper = record.wrapper;
+    // Tag the wrapper so a later instance can recognize a leftover copy.
+    try { record.wrapper.__bcfSetTextWrapper = true; } catch (_) {}
     BCF.diag.event("patch", "installed on Zotero.Integration.Field.prototype.setText");
 };
 
@@ -267,7 +283,16 @@ BCF.patch._installSessionPatches = function () {
                     runMod.clearSession(this);
                     patchMod._instrumentField(field, "writeDelayedCitation");
                 } catch (_) {}
-                return await origDelayed.apply(this, arguments);
+                // Hand the live citation to the setText hook. Field.getCode()
+                // can't supply it: Zotero writes the field code only AFTER
+                // setText, so a new delayed citation's code is still empty.
+                var session = this;
+                try { session.__bcfDelayedCitation = citation || null; } catch (_) {}
+                try {
+                    return await origDelayed.apply(this, arguments);
+                } finally {
+                    try { session.__bcfDelayedCitation = null; } catch (_) {}
+                }
             };
         });
         BCF.patch._origSessionWriteDelayedCitation = record.original;
@@ -345,6 +370,10 @@ BCF.patch._instrumentSessionFields = function (session, tag) {
     }
 };
 
+BCF.patch._FIELD_METHODS = ["setText", "setCode", "getText", "getCode", "delete", "removeCode"];
+
+// Diagnostics only: with the diag pref off, leave Zotero's field prototypes
+// untouched.
 BCF.patch._instrumentField = function (field, tag) {
     if (!BCF.diag.enabled) return;
     if (!field) return;
@@ -387,6 +416,59 @@ BCF.patch._uninstrumentFields = function () {
     });
     if (patchMod._lifetime) patchMod._lifetime.records = patchMod._records;
     patchMod._instrumentedFieldProtos = new WeakSet();
+};
+
+// True for a setText wrapper installed by this plugin (any version). Current
+// wrappers carry a tag; 1.3.3 and earlier are recognized by their source.
+BCF.patch._isBcfSetTextWrapper = function (fn) {
+    if (typeof fn !== "function") return false;
+    try { if (fn.__bcfSetTextWrapper) return true; } catch (_) {}
+    try {
+        return Function.prototype.toString.call(fn).indexOf("BCF.patch.run(field, text)") !== -1;
+    } catch (_) {
+        return false;
+    }
+};
+
+// Remove leftovers of an earlier instance from the Field subclasses. Through
+// 1.3.3, uninstall "restored" inherited methods as own properties, so after a
+// delayed citation CitationField.prototype kept an own setText pointing at the
+// old instance's wrapper, whose saved original was already nulled: every later
+// citation write threw until Zotero restarted. An own method is removed only
+// when it is one of our wrappers or just duplicates the inherited method.
+BCF.patch._removeStaleFieldWrappers = function () {
+    try {
+        var I = Zotero.Integration;
+        var hasOwn = Object.prototype.hasOwnProperty;
+        ["CitationField", "BibliographyField"].forEach(function (cls) {
+            var proto = I[cls] && I[cls].prototype;
+            if (!proto || proto === I.Field.prototype) return;
+            var parent = Object.getPrototypeOf(proto);
+            BCF.patch._FIELD_METHODS.forEach(function (name) {
+                if (!hasOwn.call(proto, name) || proto["__bcfWrapped_" + name]) return;
+                var fn = proto[name];
+                if ((parent && fn === parent[name]) || BCF.patch._isBcfSetTextWrapper(fn)) {
+                    delete proto[name];
+                    BCF.diag.event("patch", "removed stale " + cls + "." + name);
+                }
+            });
+        });
+    } catch (e) {
+        BCF.diag.err("removeStaleFieldWrappers", e);
+    }
+};
+
+// Citation JSON for a field code. Zotero's Integration.Field.getCode() returns
+// only the JSON object; a raw word-processor field returns the full
+// "ADDIN ZOTERO_ITEM CSL_CITATION {...}" string. Accept both. A bibliography
+// field's JSON has no citationItems, so the caller's check filters it out.
+BCF.patch._citationFromCode = function (code) {
+    if (typeof code !== "string" || !code) return null;
+    if (code.indexOf("CSL_CITATION") !== -1) return BCF.cite.parseFieldCode(code);
+    if (code.indexOf("CSL_BIBLIOGRAPHY") !== -1) return null;
+    var s = code.trim();
+    if (s.charAt(0) !== "{") return null;
+    try { return JSON.parse(s); } catch (_) { return null; }
 };
 
 // Hard-wired style IDs: the Epps Bluebook style and its experimental variant.
@@ -596,28 +678,49 @@ BCF.patch.run = async function (field, text) {
 
     // Only touch citation clusters. Bibliography also flows through setText,
     // but it has different semantics and we don't want to rewrite it.
-    var code;
-    try {
-        code = await field.getCode();
-    } catch (e) {
-        BCF.diag.err("getCode", e);
-        return text;
+    var codeJson = null;
+    var wrapOpen = "", wrapClose = "";
+    var delayed = session.__bcfDelayedCitation;
+    if (delayed && (!delayed.field || delayed.field === field)) {
+        if (delayed.properties && delayed.properties.custom) {
+            BCF.diag.event("skip", "custom citation");
+            return text;
+        }
+        codeJson = delayed;
+        // writeDelayedCitation wraps the cluster as "\\uldash{...}". Run the
+        // chain on the inner text so end-anchored features still match and
+        // anything appended stays inside the delayed styling.
+        var w = /^(\\[a-z]+\d*)\{([\s\S]*)\}$/.exec(text || "");
+        if (w && BCF.rtf.repairGroups(w[2]) === w[2]) {
+            wrapOpen = w[1] + "{";
+            wrapClose = "}";
+            text = w[2];
+        }
+    } else {
+        var code;
+        try {
+            code = await field.getCode();
+        } catch (e) {
+            BCF.diag.err("getCode", e);
+            return text;
+        }
+        codeJson = BCF.patch._citationFromCode(code);
+        if (!codeJson) {
+            BCF.diag.event("skip", "not a citation field");
+            return text;
+        }
     }
-    if (!code || code.indexOf("CSL_CITATION") === -1) {
-        BCF.diag.event("skip", "not a CSL_CITATION field");
-        return text;
-    }
+    var original = wrapOpen + text + wrapClose;
 
-    var codeJson = BCF.cite.parseFieldCode(code);
-    if (!codeJson || !codeJson.citationItems || !codeJson.citationItems.length) {
+    if (!codeJson.citationItems || !codeJson.citationItems.length) {
         BCF.diag.event("skip", "no citationItems in field code");
-        return text;
+        return original;
     }
 
     var run = BCF.run.forSession(session);
     if (!run) {
         BCF.diag.event("skip", "no run context");
-        return text;
+        return original;
     }
 
     var ctx = {
@@ -643,5 +746,5 @@ BCF.patch.run = async function (field, text) {
         }
     }
     if (ctx.text === text) BCF.diag.event("skip", "no rewrite");
-    return ctx.text;
+    return wrapOpen + ctx.text + wrapClose;
 };

@@ -93,7 +93,7 @@ async function startup(data) {
         BCF = {
             rootURI: rootURI,
             id: data.id || "bluebook-citations-fixer@danepps.com",
-            version: data.version || "0.1.18",
+            version: data.version || "",
             features: {},
             startupError: null,
             Zotero: Zot

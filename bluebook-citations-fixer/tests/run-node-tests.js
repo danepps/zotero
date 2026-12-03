@@ -811,25 +811,52 @@ function eligibleRun(initialCitationsByIndex, items) {
 }
 
 {
-    // Same normalization must apply to author surnames: "O'Connor" arrives
-    // from CSL JSON with a straight apostrophe, while citeproc renders U+2019.
-    // Without this the injected supra cite / hereinafter bracket disagrees
-    // with the rendered first cite.
+    // Apostrophes in AUTHOR NAMES get the same treatment as titles: citeproc
+    // renders "O'Connor" as "O’Connor" (its flip-flop parser forces the
+    // curly form), so an injected hereinafter / supra author must match.
     const STRAIGHT = String.fromCharCode(0x0027);
     const CURLY    = String.fromCharCode(0x2019);
-    assert.deepStrictEqual(
-        Array.from(BCF.cite.surnames({ author: [{ family: "O" + STRAIGHT + "Connor" }] })),
-        ["O" + CURLY + "Connor"]
+    const OPEN     = String.fromCharCode(0x2018);
+
+    assert.strictEqual(
+        BCF.cite.surnames({ author: [{ family: "O" + STRAIGHT + "Connor" }] })[0],
+        "O" + CURLY + "Connor"
+    );
+    // Literal / institutional names take the same path.
+    assert.strictEqual(
+        BCF.cite.surnames({ author: [{ literal: "Farmers" + STRAIGHT + " Union" }] })[0],
+        "Farmers" + CURLY + " Union"
+    );
+    // A leading apostrophe in a name is a particle, not an opening quote.
+    assert.strictEqual(
+        BCF.cite.surnames({ author: [{ family: STRAIGHT + "t Hooft" }] })[0],
+        CURLY + "t Hooft"
+    );
+    // Ambiguity buckets: the two spellings of one name must collide.
+    assert.strictEqual(
+        BCF.cite.authorKey({ author: [{ family: "O" + STRAIGHT + "Connor" }] }),
+        BCF.cite.authorKey({ author: [{ family: "O" + CURLY + "Connor" }] })
+    );
+
+    // Titles: word-final possessives and quoted phrases, not just the
+    // intra-word case. Already-curly input is left alone (idempotent).
+    assert.strictEqual(
+        BCF.cite.smartApostrophes("The Regents" + STRAIGHT + " Powers"),
+        "The Regents" + CURLY + " Powers"
     );
     assert.strictEqual(
-        BCF.cite.authorKey({ author: [{ family: "D" + STRAIGHT + "Amato" }] }),
-        ("D" + CURLY + "Amato").toLowerCase()
+        BCF.cite.smartApostrophes("The " + STRAIGHT + "Reasonable" + STRAIGHT + " Officer"),
+        "The " + OPEN + "Reasonable" + CURLY + " Officer"
     );
-    // The hereinafter bracket renders the surname with the RTF escape for
-    // U+2019 (decimal 8217), matching what citeproc wrote for the long cite.
-    const item = cit("ApAuth", "O" + STRAIGHT + "Connor", "First Work", "First Work",
+    assert.strictEqual(
+        BCF.cite.smartApostrophes("Children" + CURLY + "s Rights"),
+        "Children" + CURLY + "s Rights"
+    );
+
+    // End to end: the hereinafter bracket carries the curly form, RTF-encoded.
+    const item = cit("Apos3", "O" + STRAIGHT + "Connor", "Short Piece", "A Short Piece",
         undefined, undefined, { type: "article-journal" });
-    const item2 = cit("ApAuth2", "O" + STRAIGHT + "Connor", "Other Work", "Other Work",
+    const item2 = cit("Apos4", "O" + STRAIGHT + "Connor", "Other Work", "Other Work",
         undefined, undefined, { type: "article-journal" });
     const run = eligibleRun({
         1: citation(1, [item]),
@@ -838,13 +865,20 @@ function eligibleRun(initialCitationsByIndex, items) {
     const out = BCF.features.hereinafter.rewrite({
         codeJson: { citationItems: [item] },
         run,
-        text: "Sandra O\\uc0\\u8217{}Connor, First Work (2020)",
+        text: "Sandra Day O\\uc0\\u8217{}Connor, A Short Piece (2020)",
         rtf: BCF.rtf
     });
     assert.strictEqual(
         out,
-        "Sandra O\\uc0\\u8217{}Connor, First Work (2020) " +
-        "[hereinafter O\\uc0\\u8217{}Connor, {\\i{}First Work}]"
+        "Sandra Day O\\uc0\\u8217{}Connor, A Short Piece (2020) " +
+        "[hereinafter O\\uc0\\u8217{}Connor, {\\i{}Short Piece}]"
+    );
+
+    // Book-like items render the name in small caps; the escape rides inside.
+    assert.strictEqual(
+        BCF.features.hereinafter._authorPrefix(
+            { author: [{ family: "O" + STRAIGHT + "Connor" }] }, true),
+        "{\\scaps O\\uc0\\u8217{}Connor}"
     );
 }
 
@@ -1443,6 +1477,34 @@ const NOID = String.fromCharCode(0x200B);
         text: out,
         rtf: BCF.rtf
     }), out);
+}
+
+{
+    // The synthesized supra author carries the curly apostrophe citeproc uses
+    // in the first cite, so "O’Connor, supra note 1" matches note 1's author.
+    const a = cit("IDapos", "O'Connor", "Federalism", "Our Judicial Federalism",
+        undefined, undefined, { type: "article-journal" });
+    const aFlag = cit("IDapos", "O'Connor", "Federalism", "Our Judicial Federalism",
+        undefined, undefined, { type: "article-journal" });
+    aFlag.prefix = NOID;
+    aFlag.locator = "3";
+    const b = cit("IDaposB", "Brown", "Other", "Other Piece",
+        undefined, undefined, { type: "article-journal" });
+    const run = buildRun({
+        1: citation(1, [a]),
+        2: citation(2, [b]),
+        3: citation(3, [aFlag])
+    });
+    const out = BCF.features.idSuppress.rewrite({
+        codeJson: { citationItems: [aFlag] },
+        run,
+        text: NOID_RTF + "id. at 3",
+        rtf: BCF.rtf
+    });
+    assert.strictEqual(
+        out,
+        "O\\uc0\\u8217{}Connor, {\\i{}supra} note 1, at 3"
+    );
 }
 
 {
@@ -2260,6 +2322,154 @@ const NOID = String.fromCharCode(0x200B);
     }
 
     {
+        // ---- 2026-12-03 review fixes ----
+
+        // book-at: the title numeral must be a whole number in the rendered
+        // text. An article titled "... Rule 11" starting on page 111 renders
+        // "111, 125"; the "11" must not match the tail of "111".
+        const art = {
+            id: "RV1", uris: ["http://zotero.org/users/local/items/RV1"],
+            locator: "125", label: "page",
+            itemData: { type: "article-journal", author: [{ family: "Roe" }],
+                title: "Rethinking Rule 11", volume: "100", page: "111" }
+        };
+        const ART = "Jane Roe, {\\i{}Rethinking Rule 11}, 100 Harv. L. Rev. 111, 125 (1990)";
+        assert.strictEqual(
+            BCF.features.bookAt.rewriteText(ART, { citationItems: [art] }, null), ART);
+        // ...while the real collision still gets ", at".
+        const bk = {
+            id: "RV2", uris: ["http://zotero.org/users/local/items/RV2"],
+            locator: "45", label: "page",
+            itemData: { type: "book", author: [{ family: "Roe" }], title: "Rule 11" }
+        };
+        assert.strictEqual(
+            BCF.features.bookAt.rewriteText(
+                "Jane Roe, {\\scaps Rule 11} 45 (1990)", { citationItems: [bk] }, null),
+            "Jane Roe, {\\scaps Rule 11}, at 45 (1990)");
+
+        // id-suppress: the pincite comes from the rendered "Id. at ..." (en
+        // dash kept), a page-plus-note pincite is not duplicated, and a
+        // non-page locator label is left as rendered.
+        const src = (pos, extra) => Object.assign({
+            id: "RV3", uris: ["http://zotero.org/users/local/items/RV3"], position: pos,
+            itemData: { type: "article-journal", author: [{ family: "Doe" }],
+                title: "Long Title", "title-short": "Short" }
+        }, extra || {});
+        const flagged = (extra) => src(2, Object.assign({ prefix: BCF.NOID_SENTINEL }, extra));
+        const idRun = buildRun({
+            1: citation(1, [src(0)]),
+            2: citation(5, [flagged({ locator: "526-27", label: "page" })])
+        });
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} at 526\\uc0\\u8211{}27.",
+                citation(5, [flagged({ locator: "526-27", label: "page" })]), idRun),
+            "{\\i{}}Doe, {\\i{}supra} note 1, at 526\\uc0\\u8211{}27.");
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} at 94 n.30.",
+                citation(5, [flagged({ locator: "94 n.30", label: "page" })]), idRun),
+            "{\\i{}}Doe, {\\i{}supra} note 1, at 94 n.30.");
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} \\uc0\\u167{} 5.",
+                citation(5, [flagged({ locator: "5", label: "section" })]), idRun),
+            "{\\i{}Id.} \\uc0\\u167{} 5.");
+
+        // setText path: Zotero's Field.getCode() returns only the JSON, with
+        // no "CSL_CITATION" marker. It must still be recognized as a citation.
+        const jv = {
+            id: "RV4", uris: ["http://zotero.org/users/local/items/RV4"],
+            itemData: { type: "article-journal", author: [{ family: "Poe" }],
+                title: "A Piece", volume: "2010" }
+        };
+        const jvCit = { citationItems: [jv], properties: { noteIndex: 1 } };
+        const jvSession = () => ({ citationsByIndex: { 1: jvCit }, outputFormat: "rtf" });
+        const RAWJ = "Ann Poe, {\\i{}A Piece}, 2010 Wis. L. Rev. 1 (2010)";
+        const OUTJ = "Ann Poe, {\\i{}A Piece}, 2010 Wis. L. Rev. 1";
+        {
+            const s = jvSession();
+            Zotero.Integration.currentSession = s;
+            Zotero.Integration.currentDoc = true;
+            try {
+                assert.strictEqual(await BCF.patch.run(
+                    { getCode() { return JSON.stringify(jvCit); } }, RAWJ), OUTJ);
+                // A bibliography field's JSON has no citationItems: untouched.
+                assert.strictEqual(await BCF.patch.run(
+                    { getCode() { return JSON.stringify({ uncited: [], custom: [] }); } }, RAWJ), RAWJ);
+            } finally {
+                Zotero.Integration.currentSession = null;
+                Zotero.Integration.currentDoc = false;
+            }
+        }
+
+        // Lifecycle, against stand-ins shaped like Zotero's classes:
+        // CitationField inherits setText from Field, and writeDelayedCitation
+        // calls setText BEFORE the field code exists.
+        const saved = {
+            Field: Zotero.Integration.Field,
+            CitationField: Zotero.Integration.CitationField,
+            Session: Zotero.Integration.Session
+        };
+        class Field {
+            getCode() { return "{}"; }
+            async setText(t) { this.written = t; return true; }
+        }
+        class CitationField extends Field {}
+        function Session() {}
+        Session.prototype.writeDelayedCitation = async function (field, cit_) {
+            await field.setText("\\uldash{" + cit_.text + "}");
+        };
+        Session.prototype._updateDocument = async function () {};
+        Session.prototype.updateDocument = async function () {};
+        Object.assign(Zotero.Integration, { Field, CitationField, Session });
+        const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+        const diagWas = BCF.diag.enabled;
+        try {
+            // A dead 1.3.3 wrapper left as an OWN setText on the subclass.
+            CitationField.prototype.setText = function (text) {
+                var field = this;
+                return Promise.resolve()
+                    .then(function () { return BCF.patch.run(field, text); })
+                    .then(function () { throw new TypeError("stale wrapper ran"); });
+            };
+            BCF.patch.install();
+            assert(!hasOwn(CitationField.prototype, "setText"), "stale wrapper removed on install");
+
+            // Delayed citation: rewritten from the live citation object, with
+            // the delayed-styling wrapper kept around the result.
+            const s = new Session();
+            Object.assign(s, jvSession());
+            Zotero.Integration.currentSession = s;
+            Zotero.Integration.currentDoc = true;
+            const f = new CitationField();
+            const live = Object.assign({ field: f, text: RAWJ }, jvCit);
+            await s.writeDelayedCitation(f, live);
+            assert.strictEqual(f.written, "\\uldash{" + OUTJ + "}");
+            assert.strictEqual(s.__bcfDelayedCitation, null);
+            // Diag off: nothing was instrumented.
+            assert(!hasOwn(CitationField.prototype, "setText"));
+
+            // Diag on: instrumentation wraps the inherited method, and
+            // uninstall removes it instead of pinning a copy on the subclass.
+            BCF.diag.enabled = true;
+            await s.writeDelayedCitation(f, live);
+            assert(hasOwn(CitationField.prototype, "setText"));
+            BCF.patch.uninstall();
+            assert(!hasOwn(CitationField.prototype, "setText"), "instrumentation removed on uninstall");
+            const g = new CitationField();
+            await g.setText("plain");
+            assert.strictEqual(g.written, "plain");
+        } finally {
+            BCF.diag.enabled = diagWas;
+            try { BCF.patch.uninstall(); } catch (_) {}
+            Zotero.Integration.currentSession = null;
+            Zotero.Integration.currentDoc = false;
+            Object.assign(Zotero.Integration, saved);
+        }
+    }
+
+    {
         // Lifecycle: install on fully stubbed Integration seams, then verify
         // (a) the prewrite short-circuit flag arms only when the prepare pass
         // succeeds, and (b) uninstall restores only methods still holding OUR
@@ -2890,6 +3100,65 @@ const NOID = String.fromCharCode(0x200B);
         const res = await p;
         assert.strictEqual(calls.install.length, 0);
         assert.strictEqual(res.counts.cancelled, 2);
+    }
+
+    {
+        // ---- 1.3.5: parentheticals after the year, and "; " inside them ----
+        const jr = (id, vol) => ({
+            id, uris: ["http://zotero.org/users/local/items/" + id],
+            itemData: { type: "article-journal", author: [{ family: id }], title: "T", volume: vol }
+        });
+        const one = { citationItems: [jr("PY1", "2010")] };
+        const strip = (s) => BCF.features.journalVolumeYear.rewriteText(s, one, null);
+        // The duplicate year goes even when an explanatory parenthetical follows.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (noting X)"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (noting X)");
+        // ...including several, and one nested level.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (quoting Roe (1973)) (emphasis added)"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (quoting Roe (1973)) (emphasis added)");
+        // A year that is not the cite's last non-parenthetical element stays.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010), reprinted in X"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010), reprinted in X");
+        // Statutes: same, and only the year the title ends in.
+        const st = { citationItems: [{
+            id: "PY2", uris: ["http://zotero.org/users/local/items/PY2"],
+            itemData: { type: "legislation", title: "Fair Sentencing Act of 2010" }
+        }] };
+        assert.strictEqual(
+            BCF.features.statuteYear.rewriteText(
+                "Fair Sentencing Act of 2010, Pub. L. No. 111-220 (2010) (reducing the disparity)", st, null),
+            "Fair Sentencing Act of 2010, Pub. L. No. 111-220 (reducing the disparity)");
+        assert.strictEqual(
+            BCF.features.statuteYear.rewriteText(
+                "Fair Sentencing Act of 2010, 21 U.S.C. \\uc0\\u167{} 841 (2018) (as amended)", st, null),
+            "Fair Sentencing Act of 2010, 21 U.S.C. \\uc0\\u167{} 841 (2018) (as amended)");
+
+        // A "; " inside a parenthetical is not the cite delimiter.
+        const two = "A (2010) (noting X; arguing Y); B (2011)";
+        const segs = BCF.rtf.segments(two, 2);
+        assert(segs);
+        assert.strictEqual(segs[0].text, "A (2010) (noting X; arguing Y)");
+        assert.strictEqual(segs[1].text, "B (2011)");
+        // Unbalanced parentheses fall back to the plain split.
+        const lop = BCF.rtf.segments("Part 1) of A; B", 2);
+        assert(lop);
+        assert.strictEqual(lop[1].text, "B");
+        const lop2 = BCF.rtf.segments("A (unclosed; B", 2);
+        assert(lop2);
+        assert.strictEqual(lop2[0].text, "A (unclosed");
+        // Still null when no reading gives the expected count.
+        assert.strictEqual(BCF.rtf.segments("A; B; C", 2), null);
+        // End to end: both sources in the cluster are rewritten.
+        assert.strictEqual(
+            BCF.features.journalVolumeYear.rewriteText(
+                "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (noting X; arguing Y); " +
+                "Roe, {\\i{}T}, 2011 Wis. L. Rev. 5 (2011)",
+                { citationItems: [jr("PY1", "2010"), jr("PY3", "2011")] }, null),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (noting X; arguing Y); " +
+            "Roe, {\\i{}T}, 2011 Wis. L. Rev. 5");
     }
 
     console.log("bluebook-citations-fixer node tests passed");

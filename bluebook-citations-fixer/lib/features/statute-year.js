@@ -58,8 +58,6 @@ BCF.features.statuteYear = {
     // `year` is always exactly four digits (from titleTrailingYear), so it is
     // safe to interpolate into the regex without escaping.
     _rewriteSegment: function (segRtf, year) {
-        var plain = BCF.rtf.plainish(segRtf);
-        if (!new RegExp("\\s\\(" + year + "\\)\\s*$").test(plain)) return null;
-        return segRtf.replace(new RegExp("\\s+\\(" + year + "\\)\\s*$"), "");
+        return BCF.rtf.stripYearParen(segRtf, year);
     }
 };

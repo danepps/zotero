@@ -52,8 +52,6 @@ BCF.features.journalVolumeYear = {
     },
 
     _rewriteSegment: function (segRtf) {
-        var plain = BCF.rtf.plainish(segRtf);
-        if (!/\s\(\d{4}\)\s*$/.test(plain)) return null;
-        return segRtf.replace(/\s+\(\d{4}\)\s*$/, "");
+        return BCF.rtf.stripYearParen(segRtf, "\\d{4}");
     }
 };

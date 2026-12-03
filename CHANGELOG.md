@@ -7,6 +7,12 @@ prefix in each section header identifies which plugin shipped.
 
 ### Unreleased — 2.0 branch
 
+- **Merged 1.3.4 and 1.3.5.** All fixes from both releases are in this branch.
+  Teardown now deletes a diagnostic wrapper it placed over an inherited field
+  method instead of assigning the saved function back, which pinned a copy on
+  `CitationField.prototype` that hid the next instance's `setText` patch until
+  restart. Startup also removes that leftover from earlier builds.
+
 - **Author-threshold consistency and status.** Subsequent citations cannot use
   a higher threshold or retain more names than first citations when an override
   is active. Settings disables higher options, preserves saved preferences,
@@ -47,6 +53,48 @@ prefix in each section header identifies which plugin shipped.
   in text, HTML, and RTF. Installed CSL files and the plugin's hereinafter /
   Break id. author prefixes are unchanged. Refresh an open document after
   changing the setting. Engine resets wait for an active document command.
+
+### v1.3.5 — 2026-12-03
+
+- **Duplicate year removed even when a parenthetical follows.** The
+  year-as-volume and statute-name year fixes only fired when `(YYYY)` was the
+  last thing in the cite, so `2010 Wis. L. Rev. 1 (2010) (noting X)` kept its
+  year. The year is now removed whenever only parentheticals follow it.
+- **Semicolons inside parentheticals no longer disable a footnote.** A
+  multi-source citation containing `(noting X; arguing Y)` was split in the
+  wrong places, failed its sanity check, and passed through with none of the
+  plugin's fixes applied to any source in it.
+- Plugin description and supported-version wording brought up to date.
+
+### v1.3.4 — 2026-12-03
+
+- **Disable or update after a delayed citation no longer breaks citation
+  writes.** The diagnostic field instrumentation wrapped the `setText` that
+  `CitationField` inherits from `Field`, and on shutdown assigned the saved
+  function back as an own property. That pinned the old instance's wrapper on
+  `CitationField.prototype`, where it called an original that shutdown had
+  already cleared, so every later citation write threw until Zotero was
+  restarted. Instrumentation now runs only with the `diag` pref on and is
+  removed correctly, and startup deletes the leftover wrapper from 1.3.3 and
+  earlier.
+- **Delayed citations are rewritten when inserted.** The `setText` hook looked
+  for the text `CSL_CITATION` in `field.getCode()`, which Zotero's own field
+  wrapper never returns (it returns only the JSON), and a new delayed
+  citation's field code is not written until after `setText` anyway. The hook
+  now takes the live citation from `writeDelayedCitation` and runs the chain
+  inside Zotero's delayed-styling wrapper.
+- **`book-at` no longer adds ", at" to journal articles.** A title ending in a
+  numeral that was also the tail of the first page (title "... Rule 11", first
+  page 111) matched and turned `111, 125` into `111, at 125`.
+- **"Break id." pincites.** The rewritten short form now reuses the pincite as
+  rendered, so a range keeps its en dash and a page-plus-note pincite is not
+  duplicated. A cite with a non-page locator label (`Id. § 5`) is left as
+  rendered instead of becoming `supra note N, at 5 § 5`.
+- **Curly apostrophes, completed.** Word-final possessives (`Regents'`),
+  quoted phrases, name particles (`'t Hooft`) and case reporters now get the
+  same typographic apostrophes citeproc renders (PR #30).
+- One library lookup per cited item per update instead of one per citation;
+  diagnostics log to the system temp directory on Windows.
 
 ### v1.3.3 — 2026-09-05
 
@@ -414,3 +462,39 @@ Bug-fix release from a full code review of the rewrite pipeline.
   XPI filename all renamed in lock-step.
 
 For the underlying commits, see the [git history on `main`](https://github.com/danepps/zotero/commits/main/bluebook-citations-fixer).
+
+## bluebook-signals
+
+### v3.0.3 — 2026-12-03
+
+- A hand-edited `extensions.bluebook-signals.signals` pref that is not a JSON
+  list no longer leaves Ctrl+S dead; the default signals are used and a line
+  goes to the Error Console.
+- Ctrl+S opens the menu with Caps Lock on.
+- `build.sh` stops on errors, defaults to the manifest version, creates
+  `releases/`, and no longer adds to an existing XPI.
+
+### v3.0.2 — 2026-10-31
+
+- **Sans-serif italic menu labels.** v3.0.1's Mathematical Italic letters are
+  a serif design, so the Ctrl+S menu looked like Times. Labels now use Unicode
+  Mathematical Sans-Serif Italic (U+1D608 A, U+1D622 a), which is contiguous,
+  so the italic-h special case is gone. Font size can't be changed: the native
+  macOS menu ignores CSS. Display only — inserted text is unchanged.
+
+### v3.0.1 — 2026-10-31
+
+- **Italic signals in the Ctrl+S menu.** The menu tried to italicize its
+  labels with CSS (`font-style: italic`), but on macOS the popup is drawn as a
+  native menu that ignores CSS, so the signals always showed upright. Labels
+  are now built from Unicode Mathematical Italic letters (`italicLabel` in
+  `bootstrap.js`), which render slanted in any menu. Display only — the text
+  inserted into the Prefix field is unchanged.
+- **Packaging fix.** A source reorganization (5f279cf) had nested the plugin's
+  `chrome/` directory as `chrome/chrome/`, so any build from the repo lacked
+  `chrome/content/defaultprefs.js`; startup threw and the plugin did nothing.
+  The directory is back at `bluebook-signals/chrome/`.
+
+### v3.0.0 — 2026-04-03
+
+- Initial release: Frank Bennett's signal picker updated for Zotero 7/9.

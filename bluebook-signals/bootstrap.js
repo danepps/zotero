@@ -35,6 +35,20 @@ function italicize(str) {
     return '<i>' + str + '</i>';
 }
 
+// Menu labels can't be styled: on macOS the popup is drawn as a native menu,
+// which ignores CSS. So preview the italics with Unicode Mathematical
+// Sans-Serif Italic letters (U+1D608 A, U+1D622 a; contiguous, no holes) --
+// the plain Mathematical Italic block is a serif design. Display only --
+// the inserted text is still plain letters wrapped in <i>.
+function italicLabel(str) {
+    return Array.from(str, function (ch) {
+        var c = ch.charCodeAt(0);
+        if (c >= 65 && c <= 90)  return String.fromCodePoint(0x1D608 + c - 65);
+        if (c >= 97 && c <= 122) return String.fromCodePoint(0x1D622 + c - 97);
+        return ch;
+    }).join('');
+}
+
 // ---------------------------------------------------------------------------
 // Inject signals popup into citation dialog
 // ---------------------------------------------------------------------------
@@ -42,25 +56,35 @@ function italicize(str) {
 function injectUI(doc) {
     if (doc.getElementById('bluebook-signals-popup')) return;
 
+    // A hand-edited pref that isn't a JSON array of strings would otherwise
+    // throw here and leave Ctrl+S dead with no explanation; fall back to the
+    // shipped default list.
     var branch  = Services.prefs.getBranch('extensions.bluebook-signals.');
-    var signals = JSON.parse(getPref(branch, 'signals'));
+    var signals;
+    try {
+        signals = JSON.parse(getPref(branch, 'signals'));
+    } catch (e) {
+        signals = null;
+    }
+    if (!Array.isArray(signals)) {
+        try {
+            signals = JSON.parse(Services.prefs.getDefaultBranch('extensions.bluebook-signals.')
+                .getStringPref('signals'));
+        } catch (e) {
+            signals = [];
+        }
+        try {
+            Components.utils.reportError(
+                'bluebook-signals: the extensions.bluebook-signals.signals pref is not a JSON list; using the defaults');
+        } catch (e) {}
+    }
+    signals = signals.filter(function (s) { return typeof s === 'string' && s; });
 
     // Use a native XUL menupopup — renders above all CSS stacking contexts,
     // cannot be clipped by parent XUL panels, and participates in the XUL
     // popup chain so clicking a menuitem doesn't collapse the itemDetails panel.
     var popup = doc.createElementNS(XUL_NS, 'menupopup');
     popup.id = 'bluebook-signals-popup';
-
-    // Style: italic labels to preview how signals will appear in citation
-    var style = doc.createElement('style');
-    style.textContent = [
-        '#bluebook-signals-popup,',
-        '#bluebook-signals-popup menuitem {',
-        '  font-style: italic;',
-        '  font-size: 13px;',
-        '}'
-    ].join('\n');
-    doc.head.appendChild(style);
 
     function insertSignal(value) {
         var prefixField = doc.getElementById('prefix');
@@ -81,7 +105,7 @@ function injectUI(doc) {
 
     function addItem(label, insertValue) {
         var item = doc.createElementNS(XUL_NS, 'menuitem');
-        item.setAttribute('label', label);
+        item.setAttribute('label', italicLabel(label));
         item.addEventListener('command', function () {
             insertSignal(insertValue);
         });
@@ -103,7 +127,8 @@ function injectUI(doc) {
 
     // Ctrl+S on the prefix field opens the menu anchored to that field
     doc.addEventListener('keydown', function (event) {
-        if (event.key === 's' && event.ctrlKey) {
+        // event.key is "S" with Caps Lock or Shift held.
+        if (event.ctrlKey && (event.key === 's' || event.key === 'S')) {
             var target = event.target || event.srcElement;
             if (target && target.id === 'prefix') {
                 event.preventDefault();
