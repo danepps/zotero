@@ -5,7 +5,7 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
-### Unreleased
+### v1.3.5 — 2026-12-03
 
 - **Duplicate year removed even when a parenthetical follows.** The
   year-as-volume and statute-name year fixes only fired when `(YYYY)` was the

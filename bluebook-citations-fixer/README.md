@@ -13,7 +13,7 @@ that are awkward or impossible to express cleanly in CSL alone.
 
 ## Install
 
-Download [Bluebook_Citations_Fixer_v1.3.4.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.4/Bluebook_Citations_Fixer_v1.3.4.xpi)
+Download [Bluebook_Citations_Fixer_v1.3.5.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.5/Bluebook_Citations_Fixer_v1.3.5.xpi)
 and install it via **Zotero → Tools → Plugins → gear menu → Install Plugin From File**.
 
 > 💡 Pairs with [Bluebook Signals](../bluebook-signals/README.md) —
@@ -125,13 +125,23 @@ only — Word and LibreOffice work; Google Docs is not yet supported.
 
 ## Latest Released Version
 
-- `1.3.4`
-- Git tag: `bluebook-citations-fixer-v1.3.4`
-- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.4.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.4/Bluebook_Citations_Fixer_v1.3.4.xpi)
+- `1.3.5`
+- Git tag: `bluebook-citations-fixer-v1.3.5`
+- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.5.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.5/Bluebook_Citations_Fixer_v1.3.5.xpi)
 
 ## Release History
 
 See [`../CHANGELOG.md`](../CHANGELOG.md) for the full history. Recent releases:
+
+### v1.3.5
+
+- **Duplicate year removed even when a parenthetical follows.** The
+  year-as-volume and statute-name year fixes only fired when `(YYYY)` was the
+  last thing in the cite, so `2010 Wis. L. Rev. 1 (2010) (noting X)` kept its
+  year. The year is now removed whenever only parentheticals follow it.
+- **Semicolons inside parentheticals no longer disable a footnote.** A
+  multi-source citation containing `(noting X; arguing Y)` was split in the
+  wrong places and passed through with none of the plugin's fixes applied.
 
 ### v1.3.4
 
