@@ -5,6 +5,36 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
+### Unreleased
+
+- **Disable or update after a delayed citation no longer breaks citation
+  writes.** The diagnostic field instrumentation wrapped the `setText` that
+  `CitationField` inherits from `Field`, and on shutdown assigned the saved
+  function back as an own property. That pinned the old instance's wrapper on
+  `CitationField.prototype`, where it called an original that shutdown had
+  already cleared, so every later citation write threw until Zotero was
+  restarted. Instrumentation now runs only with the `diag` pref on and is
+  removed correctly, and startup deletes the leftover wrapper from 1.3.3 and
+  earlier.
+- **Delayed citations are rewritten when inserted.** The `setText` hook looked
+  for the text `CSL_CITATION` in `field.getCode()`, which Zotero's own field
+  wrapper never returns (it returns only the JSON), and a new delayed
+  citation's field code is not written until after `setText` anyway. The hook
+  now takes the live citation from `writeDelayedCitation` and runs the chain
+  inside Zotero's delayed-styling wrapper.
+- **`book-at` no longer adds ", at" to journal articles.** A title ending in a
+  numeral that was also the tail of the first page (title "... Rule 11", first
+  page 111) matched and turned `111, 125` into `111, at 125`.
+- **"Break id." pincites.** The rewritten short form now reuses the pincite as
+  rendered, so a range keeps its en dash and a page-plus-note pincite is not
+  duplicated. A cite with a non-page locator label (`Id. § 5`) is left as
+  rendered instead of becoming `supra note N, at 5 § 5`.
+- **Curly apostrophes, completed.** Word-final possessives (`Regents'`),
+  quoted phrases, name particles (`'t Hooft`) and case reporters now get the
+  same typographic apostrophes citeproc renders (PR #30).
+- One library lookup per cited item per update instead of one per citation;
+  diagnostics log to the system temp directory on Windows.
+
 ### v1.3.3 — 2026-09-05
 
 - **Curly apostrophes in author surnames.** v1.2.2 converted straight
@@ -373,6 +403,15 @@ Bug-fix release from a full code review of the rewrite pipeline.
 For the underlying commits, see the [git history on `main`](https://github.com/danepps/zotero/commits/main/bluebook-citations-fixer).
 
 ## bluebook-signals
+
+### Unreleased
+
+- A hand-edited `extensions.bluebook-signals.signals` pref that is not a JSON
+  list no longer leaves Ctrl+S dead; the default signals are used and a line
+  goes to the Error Console.
+- Ctrl+S opens the menu with Caps Lock on.
+- `build.sh` stops on errors, defaults to the manifest version, creates
+  `releases/`, and no longer adds to an existing XPI.
 
 ### v3.0.2 — 2026-10-31
 
