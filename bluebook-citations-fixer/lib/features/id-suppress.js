@@ -113,6 +113,17 @@ BCF.features.idSuppress = {
             return BCF.cite.stripNoId(segRtf);
         }
 
+        // Only page pincites are handled. "Id. § 5" / "Id. ¶ 12" carry their
+        // own label and no "at", so the "at <page>" template would garble
+        // them — leave those as rendered.
+        var label = item && item.label != null ? String(item.label).trim().toLowerCase() : "";
+        var hasLocator = item && item.locator != null && String(item.locator).trim() !== "";
+        if (hasLocator && label && label !== "page" && label !== "page-first" &&
+                label !== "page-subsequent" && label !== "locator") {
+            BCF.diag.event("skip:id-suppress", "non-page locator label " + label);
+            return BCF.cite.stripNoId(segRtf);
+        }
+
         var locator = BCF.features.idSuppress._locator(item, plain);
 
         var t = BCF.cite.itemType(data);
@@ -239,17 +250,17 @@ BCF.features.idSuppress = {
         return out;
     },
 
-    // Pin locator for the rewritten short form. Prefer the citationItem's own
-    // `locator` (raw, e.g. "526-27"); fall back to scraping "Id. at <loc>" from
-    // the rendered text. The scrape must end on a digit so multi-pincites
-    // ("12, 15") come through whole but trailing punctuation stays out.
+    // Pin locator for the rewritten short form. Prefer the pincite as
+    // citeproc rendered it after "Id. at" — it is exactly the span ID_SPAN_RE
+    // replaces, and it already carries the style's formatting (en dash in
+    // ranges). The scrape must end on a digit so multi-pincites ("12, 15")
+    // come through whole but trailing punctuation stays out; anything after
+    // it (" n.30") stays in the tail untouched. Fall back to the
+    // citationItem's raw `locator` only when the render shows no "at".
     // Empty string when there is no pincite.
     _locator: function (item, plain) {
-        var loc = item && item.locator != null ? String(item.locator).trim() : "";
-        if (!loc) {
-            var m = /\bid\.\s+at\s+(\d(?:[\d.,:–\- ]*\d)?)/i.exec(plain);
-            loc = m ? m[1] : "";
-        }
-        return loc;
+        var m = /\bid\.\s+at\s+(\d(?:[\d.,:–\- ]*\d)?)/i.exec(plain);
+        if (m) return m[1];
+        return item && item.locator != null ? String(item.locator).trim() : "";
     }
 };

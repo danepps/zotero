@@ -2195,6 +2195,150 @@ const NOID = String.fromCharCode(0x200B);
         });
     }
 
+    {
+        // ---- 2026-12-03 review fixes ----
+
+        // book-at: the title numeral must be a whole number in the rendered
+        // text. An article titled "... Rule 11" starting on page 111 renders
+        // "111, 125"; the "11" must not match the tail of "111".
+        const art = {
+            id: "RV1", uris: ["http://zotero.org/users/local/items/RV1"],
+            locator: "125", label: "page",
+            itemData: { type: "article-journal", author: [{ family: "Roe" }],
+                title: "Rethinking Rule 11", volume: "100", page: "111" }
+        };
+        const ART = "Jane Roe, {\\i{}Rethinking Rule 11}, 100 Harv. L. Rev. 111, 125 (1990)";
+        assert.strictEqual(
+            BCF.features.bookAt.rewriteText(ART, { citationItems: [art] }, null), ART);
+        // ...while the real collision still gets ", at".
+        const bk = {
+            id: "RV2", uris: ["http://zotero.org/users/local/items/RV2"],
+            locator: "45", label: "page",
+            itemData: { type: "book", author: [{ family: "Roe" }], title: "Rule 11" }
+        };
+        assert.strictEqual(
+            BCF.features.bookAt.rewriteText(
+                "Jane Roe, {\\scaps Rule 11} 45 (1990)", { citationItems: [bk] }, null),
+            "Jane Roe, {\\scaps Rule 11}, at 45 (1990)");
+
+        // id-suppress: the pincite comes from the rendered "Id. at ..." (en
+        // dash kept), a page-plus-note pincite is not duplicated, and a
+        // non-page locator label is left as rendered.
+        const src = (pos, extra) => Object.assign({
+            id: "RV3", uris: ["http://zotero.org/users/local/items/RV3"], position: pos,
+            itemData: { type: "article-journal", author: [{ family: "Doe" }],
+                title: "Long Title", "title-short": "Short" }
+        }, extra || {});
+        const flagged = (extra) => src(2, Object.assign({ prefix: BCF.NOID_SENTINEL }, extra));
+        const idRun = buildRun({
+            1: citation(1, [src(0)]),
+            2: citation(5, [flagged({ locator: "526-27", label: "page" })])
+        });
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} at 526\\uc0\\u8211{}27.",
+                citation(5, [flagged({ locator: "526-27", label: "page" })]), idRun),
+            "{\\i{}}Doe, {\\i{}supra} note 1, at 526\\uc0\\u8211{}27.");
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} at 94 n.30.",
+                citation(5, [flagged({ locator: "94 n.30", label: "page" })]), idRun),
+            "{\\i{}}Doe, {\\i{}supra} note 1, at 94 n.30.");
+        assert.strictEqual(
+            BCF.features.idSuppress.rewriteText(
+                "{\\i{}Id.} \\uc0\\u167{} 5.",
+                citation(5, [flagged({ locator: "5", label: "section" })]), idRun),
+            "{\\i{}Id.} \\uc0\\u167{} 5.");
+
+        // setText path: Zotero's Field.getCode() returns only the JSON, with
+        // no "CSL_CITATION" marker. It must still be recognized as a citation.
+        const jv = {
+            id: "RV4", uris: ["http://zotero.org/users/local/items/RV4"],
+            itemData: { type: "article-journal", author: [{ family: "Poe" }],
+                title: "A Piece", volume: "2010" }
+        };
+        const jvCit = { citationItems: [jv], properties: { noteIndex: 1 } };
+        const jvSession = () => ({ citationsByIndex: { 1: jvCit }, outputFormat: "rtf" });
+        const RAWJ = "Ann Poe, {\\i{}A Piece}, 2010 Wis. L. Rev. 1 (2010)";
+        const OUTJ = "Ann Poe, {\\i{}A Piece}, 2010 Wis. L. Rev. 1";
+        {
+            const s = jvSession();
+            Zotero.Integration.currentSession = s;
+            try {
+                assert.strictEqual(await BCF.patch.run(
+                    { getCode() { return JSON.stringify(jvCit); } }, RAWJ), OUTJ);
+                // A bibliography field's JSON has no citationItems: untouched.
+                assert.strictEqual(await BCF.patch.run(
+                    { getCode() { return JSON.stringify({ uncited: [], custom: [] }); } }, RAWJ), RAWJ);
+            } finally {
+                Zotero.Integration.currentSession = null;
+            }
+        }
+
+        // Lifecycle, against stand-ins shaped like Zotero's classes:
+        // CitationField inherits setText from Field, and writeDelayedCitation
+        // calls setText BEFORE the field code exists.
+        const saved = {
+            Field: Zotero.Integration.Field,
+            CitationField: Zotero.Integration.CitationField,
+            Session: Zotero.Integration.Session
+        };
+        class Field {
+            getCode() { return "{}"; }
+            async setText(t) { this.written = t; return true; }
+        }
+        class CitationField extends Field {}
+        function Session() {}
+        Session.prototype.writeDelayedCitation = async function (field, cit_) {
+            await field.setText("\\uldash{" + cit_.text + "}");
+        };
+        Session.prototype._updateDocument = async function () {};
+        Session.prototype.updateDocument = async function () {};
+        Object.assign(Zotero.Integration, { Field, CitationField, Session });
+        const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+        const diagWas = BCF.diag.enabled;
+        try {
+            // A dead 1.3.3 wrapper left as an OWN setText on the subclass.
+            CitationField.prototype.setText = function (text) {
+                var field = this;
+                return Promise.resolve()
+                    .then(function () { return BCF.patch.run(field, text); })
+                    .then(function () { throw new TypeError("stale wrapper ran"); });
+            };
+            BCF.patch.install();
+            assert(!hasOwn(CitationField.prototype, "setText"), "stale wrapper removed on install");
+
+            // Delayed citation: rewritten from the live citation object, with
+            // the delayed-styling wrapper kept around the result.
+            const s = new Session();
+            Object.assign(s, jvSession());
+            Zotero.Integration.currentSession = s;
+            const f = new CitationField();
+            const live = Object.assign({ field: f, text: RAWJ }, jvCit);
+            await s.writeDelayedCitation(f, live);
+            assert.strictEqual(f.written, "\\uldash{" + OUTJ + "}");
+            assert.strictEqual(s.__bcfDelayedCitation, null);
+            // Diag off: nothing was instrumented.
+            assert(!hasOwn(CitationField.prototype, "setText"));
+
+            // Diag on: instrumentation wraps the inherited method, and
+            // uninstall removes it instead of pinning a copy on the subclass.
+            BCF.diag.enabled = true;
+            await s.writeDelayedCitation(f, live);
+            assert(hasOwn(CitationField.prototype, "setText"));
+            BCF.patch.uninstall();
+            assert(!hasOwn(CitationField.prototype, "setText"), "instrumentation removed on uninstall");
+            const g = new CitationField();
+            await g.setText("plain");
+            assert.strictEqual(g.written, "plain");
+        } finally {
+            BCF.diag.enabled = diagWas;
+            try { BCF.patch.uninstall(); } catch (_) {}
+            Zotero.Integration.currentSession = null;
+            Object.assign(Zotero.Integration, saved);
+        }
+    }
+
     console.log("bluebook-citations-fixer node tests passed");
 })().catch((err) => {
     console.error(err);

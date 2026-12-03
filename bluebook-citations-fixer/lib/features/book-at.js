@@ -118,10 +118,14 @@ BCF.features.bookAt = {
         // the *last* `<sep><locator>` in the segment (the one that's actually
         // the pincite, not stray locator-shaped digits earlier in the title).
         var tail = "(?:\\s*\\([^)]*\\))*\\s*$";
-        if (new RegExp(escapedTitleNumeral + ",\\s*at\\s+" + escapedLocator + tail, "i").test(plain)) {
+        // The numeral must be the whole number, not the tail of a longer one:
+        // an article titled "... Rule 11" that starts on page 111 renders
+        // "111, 125", and an unanchored "11" would match the end of "111".
+        var numeral = "(?:^|\\D)" + escapedTitleNumeral;
+        if (new RegExp(numeral + ",\\s*at\\s+" + escapedLocator + tail, "i").test(plain)) {
             return null;
         }
-        if (!new RegExp(escapedTitleNumeral + "(?:,\\s*|\\s+)" + escapedLocator + tail, "i").test(plain)) {
+        if (!new RegExp(numeral + "(?:,\\s*|\\s+)" + escapedLocator + tail, "i").test(plain)) {
             return null;
         }
         // Use findPlainOffset to locate the separator in the RTF rather than

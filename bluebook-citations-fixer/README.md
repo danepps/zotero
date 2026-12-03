@@ -13,7 +13,7 @@ that are awkward or impossible to express cleanly in CSL alone.
 
 ## Install
 
-Download [Bluebook_Citations_Fixer_v1.3.3.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.3/Bluebook_Citations_Fixer_v1.3.3.xpi)
+Download [Bluebook_Citations_Fixer_v1.3.4.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.4/Bluebook_Citations_Fixer_v1.3.4.xpi)
 and install it via **Zotero → Tools → Plugins → gear menu → Install Plugin From File**.
 
 > 💡 Pairs with [Bluebook Signals](../bluebook-signals/README.md) —
@@ -124,13 +124,32 @@ only — Word and LibreOffice work; Google Docs is not yet supported.
 
 ## Latest Released Version
 
-- `1.3.3`
-- Git tag: `bluebook-citations-fixer-v1.3.3`
-- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.3.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.3/Bluebook_Citations_Fixer_v1.3.3.xpi)
+- `1.3.4`
+- Git tag: `bluebook-citations-fixer-v1.3.4`
+- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.4.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.4/Bluebook_Citations_Fixer_v1.3.4.xpi)
 
 ## Release History
 
 See [`../CHANGELOG.md`](../CHANGELOG.md) for the full history. Recent releases:
+
+### v1.3.4
+
+- **Disabling or updating the plugin no longer breaks citations.** If you had
+  inserted a citation with automatic citation updates turned off, then
+  disabled or updated the plugin without restarting Zotero, every later
+  citation insert or refresh failed until a restart. Fixed, including for
+  updates from 1.3.3 and earlier.
+- **Citations inserted with automatic updates off are fixed right away**
+  instead of waiting for the next Refresh.
+- **No stray ", at" in journal articles.** An article whose title ends in a
+  number that matched the end of its first page (a title ending "Rule 11",
+  first page 111) had ", at" inserted before the pincite.
+- **"Break id." pincites.** Page ranges keep their en dash, a page-and-note
+  pincite is no longer repeated, and a section or paragraph pincite is left
+  as Zotero rendered it.
+- **Curly apostrophes everywhere.** Possessives like *Regents’*, quoted
+  phrases in titles, name particles, and case reporters now match the
+  typographic apostrophes in the rest of the citation.
 
 ### v1.3.3
 

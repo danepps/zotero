@@ -2,7 +2,8 @@
 
 // Optional diagnostic log for debugging. Off by default; enable by setting
 // the pref `extensions.bluebook-citations-fixer.diag = true` in about:config.
-// When enabled, appends lines to /tmp/bluebook-citations-fixer-diag.txt.
+// When enabled, appends lines to /tmp/bluebook-citations-fixer-diag.txt
+// (on Windows, the same file name in the system temp directory).
 
 BCF.diag = {};
 
@@ -17,9 +18,22 @@ BCF.diag.init = function () {
         BCF.diag.enabled = false;
     }
     if (BCF.diag.enabled) {
+        BCF.diag._resolvePath();
         BCF.diag._truncate();
         BCF.diag.log("---- session start " + new Date().toISOString() + " ----");
     }
+};
+
+// "/tmp" does not exist on Windows; use the system temp directory there.
+// macOS and Linux keep the documented /tmp path.
+BCF.diag._resolvePath = function () {
+    try {
+        if (Services.appinfo.OS !== "WINNT") return;
+        var f = Services.dirsvc.get("TmpD", Components.interfaces.nsIFile);
+        f.append("bluebook-citations-fixer-diag.txt");
+        BCF.diag.PATH = f.path;
+        try { Zotero.debug("[bluebook-citations-fixer] diag log: " + f.path); } catch (_) {}
+    } catch (_) {}
 };
 
 BCF.diag._truncate = function () {

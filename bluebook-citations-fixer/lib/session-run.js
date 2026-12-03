@@ -120,6 +120,8 @@ BCF.run._build = function (session) {
     var liveHadData = 0;
     var noData = 0;
     var opts = BCF.run.options();
+    // One library fetch + CSL conversion per item per run, not per cite.
+    var fetched = new Map();            // citItem.id -> CSL JSON | null
 
     var citations = BCF.run.citationsInOrder(session);
     for (var i = 0; i < citations.length; i++) {
@@ -136,7 +138,13 @@ BCF.run._build = function (session) {
             // without the user needing to re-insert the citation. The itemData
             // embedded in the field-code snapshot is used only as a fallback
             // when the live fetch fails (item deleted, unavailable, etc.).
-            var freshData = BCF.run._fetchLibraryData(ci_);
+            var freshData;
+            if (ci_ && ci_.id != null && fetched.has(ci_.id)) {
+                freshData = fetched.get(ci_.id);
+            } else {
+                freshData = BCF.run._fetchLibraryData(ci_);
+                if (ci_ && ci_.id != null) fetched.set(ci_.id, freshData);
+            }
             if (freshData) {
                 data = freshData;
                 enriched++;

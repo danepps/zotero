@@ -56,8 +56,29 @@ function italicLabel(str) {
 function injectUI(doc) {
     if (doc.getElementById('bluebook-signals-popup')) return;
 
+    // A hand-edited pref that isn't a JSON array of strings would otherwise
+    // throw here and leave Ctrl+S dead with no explanation; fall back to the
+    // shipped default list.
     var branch  = Services.prefs.getBranch('extensions.bluebook-signals.');
-    var signals = JSON.parse(getPref(branch, 'signals'));
+    var signals;
+    try {
+        signals = JSON.parse(getPref(branch, 'signals'));
+    } catch (e) {
+        signals = null;
+    }
+    if (!Array.isArray(signals)) {
+        try {
+            signals = JSON.parse(Services.prefs.getDefaultBranch('extensions.bluebook-signals.')
+                .getStringPref('signals'));
+        } catch (e) {
+            signals = [];
+        }
+        try {
+            Components.utils.reportError(
+                'bluebook-signals: the extensions.bluebook-signals.signals pref is not a JSON list; using the defaults');
+        } catch (e) {}
+    }
+    signals = signals.filter(function (s) { return typeof s === 'string' && s; });
 
     // Use a native XUL menupopup — renders above all CSS stacking contexts,
     // cannot be clipped by parent XUL panels, and participates in the XUL
@@ -106,7 +127,8 @@ function injectUI(doc) {
 
     // Ctrl+S on the prefix field opens the menu anchored to that field
     doc.addEventListener('keydown', function (event) {
-        if (event.key === 's' && event.ctrlKey) {
+        // event.key is "S" with Caps Lock or Shift held.
+        if (event.ctrlKey && (event.key === 's' || event.key === 'S')) {
             var target = event.target || event.srcElement;
             if (target && target.id === 'prefix') {
                 event.preventDefault();
