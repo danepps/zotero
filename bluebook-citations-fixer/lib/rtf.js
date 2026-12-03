@@ -211,24 +211,51 @@ BCF.rtf.repairGroups = function (s) {
     return out;
 };
 
+// Remove a trailing year parenthetical " (YYYY)" from a cite segment. The
+// year may be followed by explanatory parentheticals — "(2010) (noting X)" —
+// but by nothing else. `year` is a regex source: "\\d{4}" or four literal
+// digits. Returns the new RTF, or null when there is nothing to strip.
+BCF.rtf.stripYearParen = function (segRtf, year) {
+    // Parentheticals may nest one level: "(quoting Roe (1973))".
+    var tail = "(?:\\s*\\((?:[^()]|\\([^()]*\\))*\\))*\\s*$";
+    var range = BCF.rtf.findPlainRange(
+        segRtf, new RegExp("\\s+\\(" + year + "\\)(?=" + tail + ")")
+    );
+    if (!range) return null;
+    return BCF.rtf.repairGroups(segRtf.slice(0, range.start) + segRtf.slice(range.end));
+};
+
 // Split a multi-item RTF citation cluster on the citeproc cite-group delimiter
 // "; ", but only at brace depth 0 so italic / small-caps groups stay intact.
 // Returns [{text, start, end, sep}] of length expectedCount, or null if the
 // split doesn't yield that many segments (caller should fall back to
 // pass-through for multi-item clusters it can't split reliably).
+//
+// A "; " inside parentheses — "(noting X; arguing Y)" — belongs to a
+// parenthetical, not the delimiter, so the split first ignores those. If that
+// doesn't give the expected count (unbalanced parentheses in a title or
+// prefix), it falls back to splitting on every depth-0 "; ".
 BCF.rtf.segments = function (rtf, expectedCount) {
     if (expectedCount === 1) {
         return [{ text: rtf, start: 0, end: rtf.length, sep: "" }];
     }
+    return BCF.rtf._split(rtf, expectedCount, true) ||
+        BCF.rtf._split(rtf, expectedCount, false);
+};
+
+BCF.rtf._split = function (rtf, expectedCount, skipParens) {
     var segs = [];
     var depth = 0;
+    var paren = 0;
     var start = 0;
     for (var i = 0; i < rtf.length; i++) {
         var ch = rtf.charAt(i);
         if (ch === "\\") { i += 1; continue; }
         if (ch === "{") depth++;
         else if (ch === "}") depth--;
-        else if (depth === 0 && ch === ";" && rtf.charAt(i + 1) === " ") {
+        else if (skipParens && ch === "(") paren++;
+        else if (skipParens && ch === ")") { if (paren > 0) paren--; }
+        else if (depth === 0 && paren === 0 && ch === ";" && rtf.charAt(i + 1) === " ") {
             segs.push({
                 text: rtf.slice(start, i),
                 start: start, end: i, sep: "; "

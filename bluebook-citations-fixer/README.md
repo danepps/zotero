@@ -119,7 +119,8 @@ meant to be used together — **installing both is recommended.**
 
 ## Compatibility
 
-Zotero 7 and Zotero 10 beta on macOS, Windows, and Linux. RTF output
+Zotero 7 or later on macOS, Windows, and Linux (currently developed against
+Zotero 11). RTF output
 only — Word and LibreOffice work; Google Docs is not yet supported.
 
 ## Latest Released Version

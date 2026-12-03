@@ -2339,6 +2339,65 @@ const NOID = String.fromCharCode(0x200B);
         }
     }
 
+    {
+        // ---- 1.3.5: parentheticals after the year, and "; " inside them ----
+        const jr = (id, vol) => ({
+            id, uris: ["http://zotero.org/users/local/items/" + id],
+            itemData: { type: "article-journal", author: [{ family: id }], title: "T", volume: vol }
+        });
+        const one = { citationItems: [jr("PY1", "2010")] };
+        const strip = (s) => BCF.features.journalVolumeYear.rewriteText(s, one, null);
+        // The duplicate year goes even when an explanatory parenthetical follows.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (noting X)"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (noting X)");
+        // ...including several, and one nested level.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (quoting Roe (1973)) (emphasis added)"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (quoting Roe (1973)) (emphasis added)");
+        // A year that is not the cite's last non-parenthetical element stays.
+        assert.strictEqual(
+            strip("Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010), reprinted in X"),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010), reprinted in X");
+        // Statutes: same, and only the year the title ends in.
+        const st = { citationItems: [{
+            id: "PY2", uris: ["http://zotero.org/users/local/items/PY2"],
+            itemData: { type: "legislation", title: "Fair Sentencing Act of 2010" }
+        }] };
+        assert.strictEqual(
+            BCF.features.statuteYear.rewriteText(
+                "Fair Sentencing Act of 2010, Pub. L. No. 111-220 (2010) (reducing the disparity)", st, null),
+            "Fair Sentencing Act of 2010, Pub. L. No. 111-220 (reducing the disparity)");
+        assert.strictEqual(
+            BCF.features.statuteYear.rewriteText(
+                "Fair Sentencing Act of 2010, 21 U.S.C. \\uc0\\u167{} 841 (2018) (as amended)", st, null),
+            "Fair Sentencing Act of 2010, 21 U.S.C. \\uc0\\u167{} 841 (2018) (as amended)");
+
+        // A "; " inside a parenthetical is not the cite delimiter.
+        const two = "A (2010) (noting X; arguing Y); B (2011)";
+        const segs = BCF.rtf.segments(two, 2);
+        assert(segs);
+        assert.strictEqual(segs[0].text, "A (2010) (noting X; arguing Y)");
+        assert.strictEqual(segs[1].text, "B (2011)");
+        // Unbalanced parentheses fall back to the plain split.
+        const lop = BCF.rtf.segments("Part 1) of A; B", 2);
+        assert(lop);
+        assert.strictEqual(lop[1].text, "B");
+        const lop2 = BCF.rtf.segments("A (unclosed; B", 2);
+        assert(lop2);
+        assert.strictEqual(lop2[0].text, "A (unclosed");
+        // Still null when no reading gives the expected count.
+        assert.strictEqual(BCF.rtf.segments("A; B; C", 2), null);
+        // End to end: both sources in the cluster are rewritten.
+        assert.strictEqual(
+            BCF.features.journalVolumeYear.rewriteText(
+                "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (2010) (noting X; arguing Y); " +
+                "Roe, {\\i{}T}, 2011 Wis. L. Rev. 5 (2011)",
+                { citationItems: [jr("PY1", "2010"), jr("PY3", "2011")] }, null),
+            "Poe, {\\i{}T}, 2010 Wis. L. Rev. 1 (noting X; arguing Y); " +
+            "Roe, {\\i{}T}, 2011 Wis. L. Rev. 5");
+    }
+
     console.log("bluebook-citations-fixer node tests passed");
 })().catch((err) => {
     console.error(err);
