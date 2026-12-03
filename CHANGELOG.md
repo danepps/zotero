@@ -5,7 +5,7 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
-### Unreleased
+### v1.3.4 — 2026-12-03
 
 - **Disable or update after a delayed citation no longer breaks citation
   writes.** The diagnostic field instrumentation wrapped the `setText` that
@@ -404,7 +404,7 @@ For the underlying commits, see the [git history on `main`](https://github.com/d
 
 ## bluebook-signals
 
-### Unreleased
+### v3.0.3 — 2026-12-03
 
 - A hand-edited `extensions.bluebook-signals.signals` pref that is not a JSON
   list no longer leaves Ctrl+S dead; the default signals are used and a line
