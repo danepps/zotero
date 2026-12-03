@@ -5,6 +5,18 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
+### Unreleased
+
+- **Duplicate year removed even when a parenthetical follows.** The
+  year-as-volume and statute-name year fixes only fired when `(YYYY)` was the
+  last thing in the cite, so `2010 Wis. L. Rev. 1 (2010) (noting X)` kept its
+  year. The year is now removed whenever only parentheticals follow it.
+- **Semicolons inside parentheticals no longer disable a footnote.** A
+  multi-source citation containing `(noting X; arguing Y)` was split in the
+  wrong places, failed its sanity check, and passed through with none of the
+  plugin's fixes applied to any source in it.
+- Plugin description and supported-version wording brought up to date.
+
 ### v1.3.4 — 2026-12-03
 
 - **Disable or update after a delayed citation no longer breaks citation
