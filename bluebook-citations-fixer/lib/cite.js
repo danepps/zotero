@@ -129,11 +129,11 @@ BCF.cite.normalizeTitleMarkup = function (s) {
 // Like normalizeTitleMarkup, but preserves <i>/<em> boundaries: returns an
 // array of { text, italic } segments (all other markup stripped, entities
 // decoded, apostrophes smart-quoted per segment). Feed the result to
-// BCF.rtf.italicTitle / smallCapsTitle so a title containing an italicized
-// word (e.g. a case name) renders with citeproc-style flip-flop instead of
-// being flattened into one uniform style. Concatenating the segments' text
-// matches normalizeTitleMarkup's output, so plain-projection idempotency
-// checks built on shortTitle keep working.
+// BCF.rtf.italicTitle / smallCapsTitle / romanTitle so a title containing an
+// italicized word (e.g. a case name) renders with citeproc-style flip-flop
+// instead of being flattened into one uniform style. Concatenating the
+// segments' text matches normalizeTitleMarkup's output, so plain-projection
+// idempotency checks built on shortTitle keep working.
 BCF.cite.titleSegments = function (s) {
     if (s == null) return [];
     var parts = String(s).split(/(<\/?(?:i|em)\b[^>]*>)/i);
@@ -182,14 +182,63 @@ BCF.cite.itemType = function (itemData) {
     return String(itemData.type || itemData.itemType || "").toLowerCase();
 };
 
-BCF.cite.isBookLike = function (itemData) {
-    var t = BCF.cite.itemType(itemData);
-    return t === "book" ||
-        t === "chapter" ||
-        t === "entry-encyclopedia" ||
-        t === "entry-dictionary" ||
-        t === "pamphlet" ||
-        t === "manuscript";
+// True when a CSL variable is set, either as a field or as a "name: value" line
+// (or "{:name: value}") in `note`. Zotero hands Extra-field variables over in
+// `note` and citeproc parses them out at render time, so the companion style
+// sees `status: forthcoming` from Extra even though itemData has no `status`.
+BCF.cite.hasVariable = function (itemData, name) {
+    if (!itemData) return false;
+    if (itemData[name] != null && String(itemData[name]).trim() !== "") return true;
+    if (!itemData.note) return false;
+    var key = BCF.cite.escapeRegex(name).replace(/-/g, "[-_ ]");
+    return new RegExp("(?:^|\\n|\\{:)[ \\t]*" + key + "[ \\t]*:[ \\t]*[^\\s}]", "i")
+        .test(String(itemData.note));
+};
+
+// Typefaces for injected author names and titles. These mirror the companion
+// CSL style (danepps/bluebook, BluebookDSEStyle.csl: the `author` /
+// `author-short` macros and the title rendering in `source`), so text we
+// inject matches what citeproc renders for the same item. Change them only
+// together with the style. Author and title are classified separately: a
+// podcast has a small-caps show name but an italic episode title.
+//
+// Returns "smallcaps" or "roman".
+BCF.cite.authorFont = function (itemData) {
+    switch (BCF.cite.itemType(itemData)) {
+        case "book":
+        case "graphic":
+        case "motion_picture":
+        case "report":
+        case "song":
+        case "broadcast":
+            return "smallcaps";
+        default:
+            return "roman";
+    }
+};
+
+// Returns "smallcaps", "roman", or "italic".
+BCF.cite.titleFont = function (itemData) {
+    switch (BCF.cite.itemType(itemData)) {
+        case "book":
+        case "graphic":
+        case "motion_picture":
+        case "report":
+            return "smallcaps";
+        case "manuscript":
+        case "thesis":
+        case "document":
+            return "roman";
+        case "article":
+            // Forthcoming preprints (status) and numbered working papers take
+            // an italic title; a bare preprint is an unpublished manuscript.
+            return BCF.cite.hasVariable(itemData, "status") ||
+                BCF.cite.hasVariable(itemData, "number") ||
+                BCF.cite.hasVariable(itemData, "collection-number")
+                ? "italic" : "roman";
+        default:
+            return "italic";
+    }
 };
 
 BCF.cite.isJournalArticleLike = function (itemData) {

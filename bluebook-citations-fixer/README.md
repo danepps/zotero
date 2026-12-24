@@ -64,11 +64,13 @@ and install it via **Zotero → Tools → Plugins → gear menu → Install Plug
     `supra note`
   - Only fires when the work actually has a subsequent cite — no
     `[hereinafter Short]` tags on works that are never referenced again
-  - Book-like items render the author surname and short title in
-    large-and-small caps per Bluebook rules 15.1, 16, and B14; chapters
-    are the exception and render like articles (italic title, roman author)
-    since only the containing book takes small caps under Rule 15.5/B14;
-    "et al." stays italic
+  - Author names and short titles use the same typefaces as the Epps style:
+    large-and-small caps for books and reports; a roman author with an
+    italic title for articles, chapters, webpages, and numbered working
+    papers; all roman for unpublished manuscripts and theses
+  - Up to three authors are listed (`A, B & C`); four or more become
+    `A et al.`, with "et al." not italicized — as in the style's own `supra`
+    cites
   - `Id.` cites, including signal-prefixed forms such as `See id.`, are
     never given a `[hereinafter ...]` tag
   - Editing a short title in the Zotero library is picked up on the next
@@ -90,16 +92,17 @@ and install it via **Zotero → Tools → Plugins → gear menu → Install Plug
   settings (under *Omit Author*) flags a cite whose immediately preceding
   same-source citation is hand-typed — invisible to Zotero, which then
   wrongly renders the cite as `Id.` When flagged, the plugin rewrites that
-  `Id.` into the correct Bluebook short form: `Author, supra note N` for
-  secondary sources (italic *supra*; the hereinafter rule adds the short
-  title when the author is ambiguous; authorless works are cited by title),
-  or `Short, Vol Reporter at Pincite` for cases. Only the `Id. [at pincite]`
+  `Id.` into the correct Bluebook short form: `Short, Vol Reporter at
+  Pincite` for cases, or `Author, supra note N` for books, articles, reports,
+  webpages, blog posts, working papers, theses, and other secondary sources
+  (italic *supra*; the hereinafter rule adds the short title when the author
+  is ambiguous; authorless works are cited by title). Only the `Id. [at pincite]`
   span is replaced — signals you typed before it and suffixes after it (e.g.
   an explanatory parenthetical) are preserved, and multi-pincites like
   `Id. at 12, 15` come through whole. The flag is invisible and persists
-  across refreshes. First-cite long forms, statutes, cases missing the
-  reporter/volume, and documents without footnote numbering are detected and
-  left untouched.
+  across refreshes. First-cite long forms, statutes, bills, regulations,
+  treaties, podcasts, cases missing the reporter/volume, and documents without
+  footnote numbering are detected and left untouched.
 - **Style gate.** The plugin always runs under the Epps Bluebook style and its
   experimental variant — that's hard-wired, so it can never accidentally go
   dormant under your own styles. Under every other style it stays inactive

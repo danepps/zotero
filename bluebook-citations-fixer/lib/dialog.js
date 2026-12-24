@@ -8,8 +8,9 @@
 // The Zotero 7+ citation dialog is HTML/React. So we:
 //   * build a real HTML <input type="checkbox"> + <label> (a XUL <checkbox>
 //     renders but never fires its `command` event in this document);
-//   * copy the "Omit Author" control's CSS classes so it matches visually, and
-//     insert it as its OWN row after the Omit Author row (not inside it);
+//   * insert it as its OWN row after the Omit Author row (not inside it), and
+//     do NOT copy that control's CSS classes: they set `appearance: none` and
+//     suppress native rendering on a bare input (see _inject);
 //   * write the prefix through React's native value setter and dispatch a real
 //     `input` event, otherwise React ignores a direct `.value` assignment and
 //     the flag never reaches the field code.

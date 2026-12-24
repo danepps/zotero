@@ -5,6 +5,28 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
+### Unreleased
+
+- **Typefaces now match the style for every item type.** A single "book-like"
+  test picked small caps or italics for both the author and the title in
+  `[hereinafter ...]` brackets, injected short titles, and "Break id." short
+  forms. Reports came out roman and italic instead of small caps, manuscripts
+  came out in small caps instead of roman, and encyclopedia entries got a
+  small-caps author and title. Author and title are now classified separately
+  (`BCF.cite.authorFont` / `titleFont`), mirroring `BluebookDSEStyle.csl`.
+- **Author lists match the style's own `supra` cites.** Three authors are
+  listed (`Epps, Nelson & Ortman`) instead of being cut to "et al.", and
+  "et al." for four or more is no longer italicized; for books and reports it
+  sits inside the small caps.
+- **"Break id." works on more sources.** Reports, webpages, blog posts,
+  working papers and preprints, theses, and generic items were silently
+  skipped, leaving the wrong `Id.` in place. They now get
+  `Author, supra note N`. Statutes, bills, regulations, treaties, and podcasts
+  are still left as rendered.
+- **"Break id." on a forthcoming article** no longer repeats the pincite: the
+  result is `supra note N (manuscript at 5)`, not
+  `supra note N, at 5 (manuscript at 5)`.
+
 ### v1.3.5 — 2026-12-03
 
 - **Duplicate year removed even when a parenthetical follows.** The

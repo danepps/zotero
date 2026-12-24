@@ -12,15 +12,20 @@
 // flag, lets citeproc emit its (wrong) "Id." downstream, then rewrites that
 // finished RTF into the correct short form for the source type:
 //
-//   secondary source -> "<Author>, supra note N, at <loc>"
-//                        (hereinafter then injects the short title when ambiguous)
 //   case             -> "<Short>, <Vol> <Reporter> at <loc>"  (short name italic)
+//   everything else  -> "<Author>, supra note N, at <loc>"
+//                        (hereinafter then injects the short title when ambiguous)
+//                        — books, articles, reports, webpages, blog posts,
+//                        working papers, theses, generic items, ...: every
+//                        type the style itself short-cites with supra.
 //
 // Out of scope (detected, sentinel stripped, original text left intact + diag):
 //   - a flagged cite that renders no "Id." (it's the document's first cite, so
 //     citeproc already produced the long form — nothing to point back to);
 //   - cases missing Reporter / Reporter Volume;
-//   - statutes and other types (own templates; deferred).
+//   - statutes, bills, regulations and treaties (Rule 4.2(a): no supra);
+//   - podcasts (the style's supra form uses the host / show name, which this
+//     feature does not reproduce).
 //
 // Runs FIRST in the chain so the rest (especially hereinafter) sees the
 // corrected short form. Idempotent: once rewritten the segment no longer shows
@@ -100,6 +105,9 @@ BCF.features.idSuppress = {
     // ends on a digit so trailing punctuation stays in the tail).
     ID_SPAN_RE: /\bid\.(?:\s+at\s+\d(?:[\d.,:–\- ]*\d)?)?/i,
 
+    // Types that never take the supra path — see the header comment.
+    NO_SUPRA_TYPES: ["legislation", "bill", "regulation", "treaty", "song", "broadcast"],
+
     _rewriteSegment: function (segRtf, item, run, currentNote) {
         var data = BCF.run.itemData(run, item);
         var plain = BCF.rtf.plainish(segRtf);
@@ -152,10 +160,13 @@ BCF.features.idSuppress = {
             // Reporter is emitted verbatim — Zotero's Reporter field already
             // holds the abbreviation (e.g. "U.S."). Short name comes from the
             // Short Title field (title-short), else the full Case Name.
-            shortForm = BCF.features.hereinafter._titleFrag(data, false) + ", " +
+            shortForm = BCF.features.hereinafter._titleFrag(data) + ", " +
                 BCF.rtf.escape(vol) + " " + BCF.rtf.escape(reporter) +
                 (locator ? " at " + BCF.rtf.escape(locator) : "");
-        } else if (BCF.cite.isBookLike(data) || BCF.cite.isJournalArticleLike(data)) {
+        } else if (BCF.features.idSuppress.NO_SUPRA_TYPES.indexOf(t) !== -1) {
+            BCF.diag.event("skip:id-suppress", "unsupported-type " + t + " " + BCF.cite.itemKey(item));
+            return BCF.cite.stripNoId(segRtf);
+        } else {
             // A flagged secondary source rendered as "Id." never contains
             // "supra note"; if the segment already has one, it's either the
             // proper short form or our own earlier rewrite (possibly with an
@@ -182,10 +193,9 @@ BCF.features.idSuppress = {
                     BCF.cite.itemKey(item));
                 return BCF.cite.stripNoId(segRtf);
             }
-            // Chapters render like articles (roman author, italic title) — same
-            // exception hereinafter makes. _authorPrefix renders the surname(s).
-            var isBook = BCF.cite.isBookLike(data) && t !== "chapter";
-            var authorPrefix = BCF.features.hereinafter._authorPrefix(data, isBook);
+            // _authorPrefix / _titleFrag pick the typeface the style uses for
+            // this item type.
+            var authorPrefix = BCF.features.hereinafter._authorPrefix(data);
             // Authorless works (student notes, unsigned pieces) are cited by
             // title: "<Short Title>, supra note N" — the same form the style
             // itself renders for their ordinary supra cites.
@@ -195,7 +205,7 @@ BCF.features.idSuppress = {
                     BCF.diag.event("skip:id-suppress", "no author or title for " + BCF.cite.itemKey(item));
                     return BCF.cite.stripNoId(segRtf);
                 }
-                authorPrefix = BCF.features.hereinafter._titleFrag(data, isBook);
+                authorPrefix = BCF.features.hereinafter._titleFrag(data);
             }
             // "supra" is italicized (Bluebook); "note N" stays roman. The
             // plainish projection still reads "supra note N", so hereinafter's
@@ -204,9 +214,6 @@ BCF.features.idSuppress = {
             shortForm = authorPrefix + ", " +
                 BCF.rtf.italic("supra") + " note " + firstNote +
                 (locator ? ", at " + BCF.rtf.escape(locator) : "");
-        } else {
-            BCF.diag.event("skip:id-suppress", "unsupported-type " + t + " " + BCF.cite.itemKey(item));
-            return BCF.cite.stripNoId(segRtf);
         }
 
         // Replace only the "Id. [at <loc>]" span. Everything before it (any
@@ -257,10 +264,13 @@ BCF.features.idSuppress = {
     // come through whole but trailing punctuation stays out; anything after
     // it (" n.30") stays in the tail untouched. Fall back to the
     // citationItem's raw `locator` only when the render shows no "at".
-    // Empty string when there is no pincite.
+    // Empty string when there is no pincite, or when the style rendered it as
+    // "Id. (manuscript at N)" (a forthcoming work): that parenthetical stays in
+    // the tail, giving the style's own "supra note N (manuscript at N)".
     _locator: function (item, plain) {
         var m = /\bid\.\s+at\s+(\d(?:[\d.,:–\- ]*\d)?)/i.exec(plain);
         if (m) return m[1];
+        if (/\bid\.\s+\(manuscript at /i.test(plain)) return "";
         return item && item.locator != null ? String(item.locator).trim() : "";
     }
 };

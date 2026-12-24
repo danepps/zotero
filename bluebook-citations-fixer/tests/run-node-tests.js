@@ -495,7 +495,8 @@ function eligibleRun(initialCitationsByIndex, items) {
 }
 
 {
-    // Three-author work: "Surname1 et al., ShortTitle" with italic "et al.".
+    // Three-author work: all three surnames are listed, as in the style's
+    // own supra cites.
     const triauthors = [
         { family: "Epps" },
         { family: "Nelson" },
@@ -510,13 +511,13 @@ function eligibleRun(initialCitationsByIndex, items) {
     const out = BCF.features.hereinafter.rewrite({
         codeJson: { citationItems: [a] },
         run,
-        text: "Daniel Epps et al., Checks and Balances",
+        text: "Daniel Epps, Caleb Nelson & William Ortman, Checks and Balances",
         rtf: BCF.rtf
     });
     assert.strictEqual(
         out,
-        "Daniel Epps et al., Checks and Balances " +
-            "[hereinafter Epps {\\i{}et al.}, {\\i{}Checks}]"
+        "Daniel Epps, Caleb Nelson & William Ortman, Checks and Balances " +
+            "[hereinafter Epps, Nelson & Ortman, {\\i{}Checks}]"
     );
 }
 
@@ -542,7 +543,6 @@ function eligibleRun(initialCitationsByIndex, items) {
 {
     // Issue 3: book-like items render the author surname and short title in
     // large-and-small caps inside [hereinafter ...], not roman + italics.
-    // "et al." stays italic.
     const a = cit(
         "BookA", "Taslitz", "Reconstructing",
         "Reconstructing the Fourth Amendment",
@@ -855,7 +855,7 @@ function eligibleRun(initialCitationsByIndex, items) {
     // Book-like items render the name in small caps; the escape rides inside.
     assert.strictEqual(
         BCF.features.hereinafter._authorPrefix(
-            { author: [{ family: "O" + STRAIGHT + "Connor" }] }, true),
+            { type: "book", author: [{ family: "O" + STRAIGHT + "Connor" }] }),
         "{\\scaps O\\uc0\\u8217{}Connor}"
     );
 }
@@ -1819,6 +1819,171 @@ const NOID = String.fromCharCode(0x200B);
         rtf: BCF.rtf
     });
     assert.strictEqual(out, "Id. at 9");
+}
+
+// ---------------------------------------------------------------------------
+// Typefaces and short-form authors mirror the companion style
+// (BluebookDSEStyle.csl). Expected strings follow its citeproc RTF output.
+// ---------------------------------------------------------------------------
+
+{
+    // Author / title typeface by item type.
+    const fonts = (type, extra) => {
+        const d = Object.assign({ type }, extra || {});
+        return BCF.cite.authorFont(d) + "/" + BCF.cite.titleFont(d);
+    };
+    ["book", "graphic", "motion_picture", "report"].forEach((t) =>
+        assert.strictEqual(fonts(t), "smallcaps/smallcaps", t));
+    ["song", "broadcast"].forEach((t) =>
+        assert.strictEqual(fonts(t), "smallcaps/italic", t));
+    ["manuscript", "thesis", "document", "article"].forEach((t) =>
+        assert.strictEqual(fonts(t), "roman/roman", t));
+    ["article-journal", "article-newspaper", "article-magazine", "chapter",
+        "webpage", "post-weblog", "entry-encyclopedia", "entry-dictionary",
+        "pamphlet", "legal_case", ""].forEach((t) =>
+        assert.strictEqual(fonts(t), "roman/italic", t));
+    // `article` turns italic with any of status / number / collection-number,
+    // whether a real field or a line in Zotero's Extra (CSL `note`).
+    [{ status: "forthcoming" }, { number: "5" }, { "collection-number": 729 },
+        { note: "status: forthcoming" }, { note: "tex.key: x\nNumber: 729" },
+        { note: "Collection Number: 7" }, { note: "{:status: forthcoming}" }
+    ].forEach((x) =>
+        assert.strictEqual(fonts("article", x), "roman/italic", JSON.stringify(x)));
+    [{ number: "" }, { note: "status:" }, { note: "no status: here" },
+        { note: "number-of-pages: 40" }
+    ].forEach((x) =>
+        assert.strictEqual(fonts("article", x), "roman/roman", JSON.stringify(x)));
+}
+
+{
+    // Roman title renderer: escaped text, marked spans italic.
+    assert.strictEqual(
+        BCF.rtf.romanTitle(BCF.cite.titleSegments("After <i>Katz</i> {draft}")),
+        "After {\\i{}Katz} \\{draft\\}");
+}
+
+{
+    // Short-form author names: 1-3 listed, 4+ "et al." in the author's face.
+    const names = (type, n) => BCF.features.hereinafter._authorPrefix({
+        type, author: ["Aa", "Bb", "Cc", "Dd", "Ee"].slice(0, n).map((family) => ({ family }))
+    });
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map((n) => names("article-journal", n)),
+        ["", "Aa", "Aa & Bb", "Aa, Bb & Cc", "Aa et al.", "Aa et al."]);
+    assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map((n) => names("book", n)),
+        ["", "{\\scaps Aa}", "{\\scaps Aa & Bb}", "{\\scaps Aa, Bb & Cc}",
+            "{\\scaps Aa et al.}", "{\\scaps Aa et al.}"]);
+}
+
+{
+    // Full hereinafter pass (first and subsequent cite) per type, each checked
+    // for idempotency.
+    const four = ["Fallon", "Manning", "Meltzer", "Shapiro"].map((family) => ({ family }));
+    const cases = [
+        // [type, extra data, authors, first, first out, supra, supra out]
+        ["report", {}, [{ literal: "DOJ" }],
+            "{\\scaps DOJ}, {\\scaps Report One} (2000)",
+            " [hereinafter {\\scaps DOJ}, {\\scaps One}]",
+            "{\\scaps DOJ}, {\\i{}supra} note 1, at 5",
+            "{\\scaps DOJ}, {\\scaps One}, {\\i{}supra} note 1, at 5"],
+        ["manuscript", {}, [{ family: "Aa" }],
+            "A Aa, Report One (2000) (unpublished manuscript)",
+            " [hereinafter Aa, One]",
+            "Aa, {\\i{}supra} note 1, at 5",
+            "Aa, One, {\\i{}supra} note 1, at 5"],
+        ["article", { number: "5" }, [{ family: "Aa" }],
+            "A Aa, {\\i{}Report One} (NBER, Working Paper No. 5, 2000)",
+            " [hereinafter Aa, {\\i{}One}]",
+            "Aa, {\\i{}supra} note 1, at 5",
+            "Aa, {\\i{}One}, {\\i{}supra} note 1, at 5"],
+        ["article-journal", {}, four,
+            "Richard H. Fallon et al., {\\i{}Report One}, 1 {\\scaps L. Rev.} 1 (2000)",
+            " [hereinafter Fallon et al., {\\i{}One}]",
+            "Fallon et al., {\\i{}supra} note 1, at 5",
+            "Fallon et al., {\\i{}One}, {\\i{}supra} note 1, at 5"],
+        ["book", {}, four,
+            "{\\scaps Richard H. Fallon et al.}, {\\scaps Report One} (2000)",
+            " [hereinafter {\\scaps Fallon et al.}, {\\scaps One}]",
+            "{\\scaps Fallon et al.}, {\\i{}supra} note 1, at 5",
+            "{\\scaps Fallon et al.}, {\\scaps One}, {\\i{}supra} note 1, at 5"],
+        ["book", {}, four.slice(0, 3),
+            "{\\scaps R Fallon, J Manning & D Meltzer}, {\\scaps Report One} (2000)",
+            " [hereinafter {\\scaps Fallon, Manning & Meltzer}, {\\scaps One}]",
+            "{\\scaps Fallon, Manning & Meltzer}, {\\i{}supra} note 1, at 5",
+            "{\\scaps Fallon, Manning & Meltzer}, {\\scaps One}, {\\i{}supra} note 1, at 5"]
+    ];
+    cases.forEach(([type, extra, authors, first, bracket, supra, supraOut], i) => {
+        const data = Object.assign({ type }, extra);
+        const a = cit("TF" + i + "a", null, "One", "Report One", undefined, authors, data);
+        const a2 = cit("TF" + i + "a", null, "One", "Report One", 1, authors, data);
+        const b = cit("TF" + i + "b", null, "Two", "Report Two", undefined, authors, data);
+        const run = eligibleRun({ 1: citation(1, [a, b]) }, [a2, b]);
+        const go = (item, text) => BCF.features.hereinafter.rewrite({
+            codeJson: { citationItems: [item] }, run, text, rtf: BCF.rtf
+        });
+        assert.strictEqual(go(a, first), first + bracket);
+        assert.strictEqual(go(a, first + bracket), first + bracket);
+        assert.strictEqual(go(a2, supra), supraOut);
+        assert.strictEqual(go(a2, supraOut), supraOut);
+    });
+}
+
+{
+    // id-suppress takes the supra path for every type the style short-cites
+    // with supra, and leaves the rest as rendered. Each result is re-run to
+    // confirm the second pass is a no-op.
+    const author = [{ family: "Doe" }];
+    const cases = [
+        // [type, extra data, authors, rendered, expected]
+        ["report", {}, [{ literal: "DOJ" }], "{\\i{}Id.} at 5",
+            "{\\scaps DOJ}, {\\i{}supra} note 1, at 5"],
+        ["report", {}, [], "{\\i{}Id.} at 5",
+            "{\\scaps Short}, {\\i{}supra} note 1, at 5"],
+        ["webpage", {}, author, "{\\i{}Id.}",
+            "Doe, {\\i{}supra} note 1"],
+        ["webpage", {}, [], "{\\i{}Id.}",
+            "{\\i{}Short}, {\\i{}supra} note 1"],
+        ["post-weblog", {}, author, "{\\i{}Id.} (noting X)",
+            "Doe, {\\i{}supra} note 1 (noting X)"],
+        ["thesis", {}, [], "{\\i{}Id.} at 5",
+            "Short, {\\i{}supra} note 1, at 5"],
+        ["article", { number: "5" }, author, "{\\i{}Id.} at 5",
+            "Doe, {\\i{}supra} note 1, at 5"],
+        ["article", { number: "5" }, [], "{\\i{}Id.} at 5",
+            "{\\i{}Short}, {\\i{}supra} note 1, at 5"],
+        // A forthcoming work keeps the style's "(manuscript at N)" pincite
+        // instead of gaining a second one.
+        ["article", { status: "forthcoming" }, author, "{\\i{}Id.} (manuscript at 5)",
+            "Doe, {\\i{}supra} note 1 (manuscript at 5)"],
+        // Skipped types: sentinel stripped, "Id." left alone.
+        ["bill", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        ["legislation", {}, [], "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        ["regulation", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        ["treaty", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        ["song", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        ["broadcast", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"]
+    ];
+    const savedEvent = BCF.diag.event;
+    cases.forEach(([type, extra, authors, rendered, expected], i) => {
+        const mk = () => cit("TS" + i, null, "Short", "Short: A Long Title",
+            undefined, authors, Object.assign({ type }, extra));
+        const flagged = mk();
+        flagged.prefix = NOID;
+        if (/ at 5/.test(rendered)) flagged.locator = "5";
+        const run = buildRun({ 1: citation(1, [mk()]), 2: citation(3, [flagged]) });
+        const events = [];
+        BCF.diag.event = (name, detail) => events.push(name + " " + detail);
+        const go = (text) => BCF.features.idSuppress.rewrite({
+            codeJson: citation(3, [flagged]), run, text, rtf: BCF.rtf
+        });
+        const out = go(NOID_RTF + rendered);
+        // The cut before "Id." leaves citeproc's emptied italic group behind.
+        assert.strictEqual(out, (rendered === expected ? "" : "{\\i{}}") + expected, type);
+        assert.strictEqual(
+            events.some((e) => /^skip:id-suppress unsupported-type/.test(e)),
+            rendered === expected, type);
+        assert.strictEqual(go(out), out, type);
+        BCF.diag.event = savedEvent;
+    });
 }
 
 {

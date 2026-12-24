@@ -74,6 +74,18 @@ BCF.rtf.smallCapsTitle = function (segments) {
     return "{\\scaps " + inner + "}";
 };
 
+// Roman counterpart (unpublished manuscripts, theses): plain escaped text,
+// with <i>/<em> spans italic.
+BCF.rtf.romanTitle = function (segments) {
+    var out = "";
+    for (var i = 0; i < segments.length; i++) {
+        out += segments[i].italic
+            ? BCF.rtf.italic(segments[i].text)
+            : BCF.rtf.escape(segments[i].text);
+    }
+    return out;
+};
+
 // Is the given string *likely* already RTF-wrapped?  Detects the outer
 // {\rtf ...} envelope that Zotero wraps around rich cluster text.
 BCF.rtf.isWrapped = function (s) {
