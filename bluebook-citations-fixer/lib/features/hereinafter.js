@@ -179,16 +179,19 @@ BCF.features.hereinafter = {
     // author's own typeface (Rule 15.1), inside the same small-caps group
     // when there is one.
     _authorPrefix: function (itemData) {
-        var surnames = BCF.cite.surnames(itemData);
-        var n = surnames.length;
-        if (!n) return "";
-        var names;
-        if (n === 1) names = surnames[0];
-        else if (n <= 3) names = surnames.slice(0, -1).join(", ") + " & " + surnames[n - 1];
-        else names = surnames[0] + " et al.";
+        var names = BCF.features.hereinafter._listNames(BCF.cite.surnames(itemData));
+        if (!names) return "";
         return BCF.cite.authorFont(itemData) === "smallcaps"
             ? BCF.rtf.smallCaps(names)
             : BCF.rtf.escape(names);
+    },
+
+    _listNames: function (surnames) {
+        var n = surnames.length;
+        if (!n) return "";
+        if (n === 1) return surnames[0];
+        if (n <= 3) return surnames.slice(0, -1).join(", ") + " & " + surnames[n - 1];
+        return surnames[0] + " et al.";
     },
 
     _rewriteSubsequent: function (segRtf, itemData, shortTitle, citItem) {

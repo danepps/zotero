@@ -90,19 +90,52 @@ BCF.cite.smartNameApostrophes = function (s) {
 // Apostrophes are normalized to the curly form citeproc renders, so an
 // injected "O’Connor, supra note 4" matches the author as the first cite
 // spelled it, and two spellings of one name share an ambiguity bucket.
+// Empty for types the style never cites by author (BCF.cite.citesAuthor), so
+// everything built on this treats those items as authorless.
 BCF.cite.surnames = function (itemData) {
-    var authors = (itemData && itemData.author) || [];
+    return BCF.cite.citesAuthor(itemData) ? BCF.cite.shortNames(itemData, "author") : [];
+};
+
+// Short names in any CSL name variable ("author", "host"), whether or not the
+// style cites it. Zotero splits a lowercase particle off the family name
+// ("van" + "Gogh"); the style's short form keeps it ("van Gogh").
+BCF.cite.shortNames = function (itemData, name) {
+    var names = BCF.cite._nameList(itemData, name);
     var out = [];
-    for (var i = 0; i < authors.length; i++) {
-        var a = authors[i] || {};
+    for (var i = 0; i < names.length; i++) {
+        var a = names[i] || {};
         var s = a.family || a.literal || a.name || "";
+        var particle = a.family && a["non-dropping-particle"];
+        if (particle) s = particle + (/['\u2019-]$/.test(particle) ? "" : " ") + s;
         if (s) out.push(BCF.cite.smartNameApostrophes(s));
     }
     return out;
 };
 
+// Name variable as a list of name objects, falling back to Extra lines
+// ("host: Epps || Daniel", one per name) as citeproc does.
+BCF.cite._nameList = function (itemData, name) {
+    if (!itemData) return [];
+    var own = itemData[name];
+    if (Array.isArray(own) && own.length) return own;
+    return BCF.cite._extraValues(itemData, name).map(function (v) {
+        var parts = v.split(/\s*\|\|\s*/);
+        return parts.length > 1 ? { family: parts[0], given: parts[1] } : { literal: v };
+    });
+};
+
+// False for the types the style never cites by author, even when one is set:
+// it leads with the title (or, for bills and patents, the number) instead.
+// Mirrors the type lists in the style's <citation> layout; change them together.
+BCF.cite.NO_AUTHOR_TYPES = [
+    "bill", "interview", "motion_picture", "patent", "personal_communication"
+];
+BCF.cite.citesAuthor = function (itemData) {
+    return BCF.cite.NO_AUTHOR_TYPES.indexOf(BCF.cite.itemType(itemData)) === -1;
+};
+
 // Concatenated lowercased surnames. Two items with the same authorKey are
-// treated as potentially ambiguous. Empty string if no authors.
+// treated as potentially ambiguous. Empty string if the style cites no author.
 BCF.cite.authorKey = function (itemData) {
     var ss = BCF.cite.surnames(itemData);
     if (!ss.length) return "";
@@ -110,6 +143,13 @@ BCF.cite.authorKey = function (itemData) {
 };
 
 BCF.cite.normalizeTitleMarkup = function (s) {
+    // Match citeproc's smart-quotes pass so injected short titles agree with
+    // the rendered first cite.
+    return BCF.cite.smartApostrophes(BCF.cite._stripMarkup(s));
+};
+
+// Tags removed and entities decoded; apostrophes untouched.
+BCF.cite._stripMarkup = function (s) {
     if (s == null) return "";
     s = String(s);
     s = s.replace(/<\/?(?:i|em|b|strong|sub|sup|span)[^>]*>/gi, "");
@@ -120,15 +160,12 @@ BCF.cite.normalizeTitleMarkup = function (s) {
     s = s.replace(/&quot;/gi, "\"");
     s = s.replace(/&#39;/gi, "'");
     s = s.replace(/&nbsp;/gi, " ");
-    // Match citeproc's smart-quotes pass so injected short titles agree with
-    // the rendered first cite.
-    s = BCF.cite.smartApostrophes(s);
     return s;
 };
 
 // Like normalizeTitleMarkup, but preserves <i>/<em> boundaries: returns an
 // array of { text, italic } segments (all other markup stripped, entities
-// decoded, apostrophes smart-quoted per segment). Feed the result to
+// decoded, apostrophes smart-quoted). Feed the result to
 // BCF.rtf.italicTitle / smallCapsTitle / romanTitle so a title containing an
 // italicized word (e.g. a case name) renders with citeproc-style flip-flop
 // instead of being flattened into one uniform style. Concatenating the
@@ -143,13 +180,21 @@ BCF.cite.titleSegments = function (s) {
         var p = parts[i];
         if (/^<(?:i|em)\b/i.test(p)) { depth++; continue; }
         if (/^<\/(?:i|em)\b/i.test(p)) { if (depth > 0) depth--; continue; }
-        var text = BCF.cite.normalizeTitleMarkup(p);
+        var text = BCF.cite._stripMarkup(p);
         if (!text) continue;
         var italic = depth > 0;
         var last = out[out.length - 1];
         if (last && last.italic === italic) last.text += text;
         else out.push({ text: text, italic: italic });
     }
+    // Smart-quote the title as a whole: segment by segment, the apostrophe in
+    // "<i>Erie</i>'s" would open its segment and come out as a left quote. The
+    // conversion is one character for one, so the segments can be cut back out.
+    var whole = BCF.cite.smartApostrophes(out.map(function (g) { return g.text; }).join(""));
+    var at = 0;
+    out.forEach(function (g) {
+        g.text = whole.slice(at, at += g.text.length);
+    });
     return out;
 };
 
@@ -177,22 +222,58 @@ BCF.cite.fullTitle = function (itemData) {
     return BCF.cite.normalizeTitleMarkup(itemData.title || itemData["title-short"] || "");
 };
 
+// CSL type. A "type: regulation" line in Extra overrides the item's own type,
+// as it does in citeproc (Zotero has no regulation item type).
 BCF.cite.itemType = function (itemData) {
     if (!itemData) return "";
+    var extra = BCF.cite._extraValues(itemData, "type")[0];
+    if (extra && /^[a-z][a-z_-]*$/.test(extra)) return extra;
     return String(itemData.type || itemData.itemType || "").toLowerCase();
 };
 
-// True when a CSL variable is set, either as a field or as a "name: value" line
-// (or "{:name: value}") in `note`. Zotero hands Extra-field variables over in
-// `note` and citeproc parses them out at render time, so the companion style
-// sees `status: forthcoming` from Extra even though itemData has no `status`.
-BCF.cite.hasVariable = function (itemData, name) {
-    if (!itemData) return false;
-    if (itemData[name] != null && String(itemData[name]).trim() !== "") return true;
-    if (!itemData.note) return false;
+// Values given for a CSL variable by "name: value" lines (or "{:name: value}")
+// in `note`. Zotero hands Extra-field variables over in `note` and citeproc
+// parses them out at render time, so the companion style sees
+// `status: forthcoming` from Extra even though itemData has no `status`.
+BCF.cite._extraValues = function (itemData, name) {
+    var out = [];
+    if (!itemData || !itemData.note) return out;
     var key = BCF.cite.escapeRegex(name).replace(/-/g, "[-_ ]");
-    return new RegExp("(?:^|\\n|\\{:)[ \\t]*" + key + "[ \\t]*:[ \\t]*[^\\s}]", "i")
-        .test(String(itemData.note));
+    var re = new RegExp("(?:^|\\n|\\{:)[ \\t]*" + key + "[ \\t]*:[ \\t]*([^\\s}][^\\n}]*)", "gi");
+    var m;
+    while ((m = re.exec(String(itemData.note)))) out.push(m[1].trim());
+    return out;
+};
+
+// Value of a text variable, from its own field or else from Extra; "" if unset.
+BCF.cite.variable = function (itemData, name) {
+    if (!itemData) return "";
+    var own = itemData[name] != null ? String(itemData[name]).trim() : "";
+    return own || BCF.cite._extraValues(itemData, name)[0] || "";
+};
+
+BCF.cite.hasVariable = function (itemData, name) {
+    return BCF.cite.variable(itemData, name) !== "";
+};
+
+// form="short" of a container or series title: the "-short" variable when set
+// (for a container, Zotero's Journal Abbr too), else the full one. Markup kept.
+BCF.cite.shortVariable = function (itemData, name) {
+    return BCF.cite.variable(itemData, name + "-short") ||
+        (name === "container-title" && BCF.cite.variable(itemData, "journalAbbreviation")) ||
+        BCF.cite.variable(itemData, name);
+};
+
+// Volume as citeproc prints it: a numeric range takes an en dash ("2\u20133").
+BCF.cite.volume = function (itemData) {
+    return BCF.cite.variable(itemData, "volume")
+        .replace(/(\d[A-Za-z]?|\b[IVXLC]+)-(?=\d|[IVXLC]+\b)/g, "$1\u2013");
+};
+
+// First page of the item's page range (citeproc's page-first).
+BCF.cite.firstPage = function (itemData) {
+    return BCF.cite.variable(itemData, "page-first") ||
+        BCF.cite.variable(itemData, "page").split(/\s*(?:&|, |-|\u2013)\s*/)[0];
 };
 
 // Typefaces for injected author names and titles. These mirror the companion
@@ -228,6 +309,9 @@ BCF.cite.titleFont = function (itemData) {
         case "manuscript":
         case "thesis":
         case "document":
+        case "interview":
+        case "personal_communication":
+        case "speech":
             return "roman";
         case "article":
             // Forthcoming preprints (status) and numbered working papers take

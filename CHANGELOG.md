@@ -21,8 +21,28 @@ prefix in each section header identifies which plugin shipped.
 - **"Break id." works on more sources.** Reports, webpages, blog posts,
   working papers and preprints, theses, and generic items were silently
   skipped, leaving the wrong `Id.` in place. They now get
-  `Author, supra note N`. Statutes, bills, regulations, treaties, and podcasts
+  `Author, supra note N`. Statutes, bills, regulations, treaties, and patents
   are still left as rendered.
+- **"Break id." on podcasts** gives the show name in small caps (podcaster, else
+  the show or series title): `Epps, supra note 1, at 1:02:15`.
+- **"Break id." keeps a book's volume:** `2 Wright, supra note 1, at 12`.
+- **"Break id." on unreported cases.** A case with a docket number now gets
+  `Doe, 2020 WL 123456, at *3`, or `Doe, slip op. at 3` with no reporter. Before,
+  the page was missing and a star pincite was repeated (`2020 WL at *3 at *3`).
+- **"Break id." on a reported case with no pincite** ends with the first page
+  (`Roe, 410 U.S. 113`) instead of the bare reporter, as in the style.
+- **Films, interviews, letters, bills, and patents are treated as authorless**,
+  as in the style: films, interviews, and letters are short-cited by title, and
+  none of these is grouped by author for hereinafter. Interview, letter, and
+  speech titles are roman.
+- **Pincites that don't start with a digit** (`A1`, `xii`, `*3`) are no longer
+  repeated by "Break id."
+- **Name particles are kept** in short forms (`van Gogh`, not `Gogh`).
+- **Apostrophe after an italicized word in a title** (*Erie*'s) no longer turns
+  into an opening quote, which also made each refresh add a second
+  `[hereinafter ...]`.
+- **Regulations keep their year.** A Statute item with `type: regulation` in
+  Extra is no longer subject to the statute-name year rule.
 - **"Break id." on a forthcoming article** no longer repeats the pincite: the
   result is `supra note N (manuscript at 5)`, not
   `supra note N, at 5 (manuscript at 5)`.

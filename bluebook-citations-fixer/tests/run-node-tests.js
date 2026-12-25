@@ -1836,7 +1836,8 @@ const NOID = String.fromCharCode(0x200B);
         assert.strictEqual(fonts(t), "smallcaps/smallcaps", t));
     ["song", "broadcast"].forEach((t) =>
         assert.strictEqual(fonts(t), "smallcaps/italic", t));
-    ["manuscript", "thesis", "document", "article"].forEach((t) =>
+    ["manuscript", "thesis", "document", "article", "interview",
+        "personal_communication", "speech"].forEach((t) =>
         assert.strictEqual(fonts(t), "roman/roman", t));
     ["article-journal", "article-newspaper", "article-magazine", "chapter",
         "webpage", "post-weblog", "entry-encyclopedia", "entry-dictionary",
@@ -1860,6 +1861,16 @@ const NOID = String.fromCharCode(0x200B);
     assert.strictEqual(
         BCF.rtf.romanTitle(BCF.cite.titleSegments("After <i>Katz</i> {draft}")),
         "After {\\i{}Katz} \\{draft\\}");
+}
+
+{
+    // An apostrophe right after a marked span is a possessive, not an opening
+    // quote, and the segments still concatenate to the plain short title.
+    const raw = "<i>Erie</i>'s 'Brooding' Shadow";
+    assert.strictEqual(BCF.rtf.italicTitle(BCF.cite.titleSegments(raw)),
+        "{\\i{}{\\i0{}Erie}\\uc0\\u8217{}s \\uc0\\u8216{}Brooding\\uc0\\u8217{} Shadow}");
+    assert.strictEqual(BCF.cite.titleSegments(raw).map((s) => s.text).join(""),
+        BCF.cite.normalizeTitleMarkup(raw));
 }
 
 {
@@ -1932,6 +1943,8 @@ const NOID = String.fromCharCode(0x200B);
     // with supra, and leaves the rest as rendered. Each result is re-run to
     // confirm the second pass is a no-op.
     const author = [{ family: "Doe" }];
+    const WL = { number: "20-123", volume: "2020", "container-title": "WL", page: "123456" };
+    const US = { volume: "410", "container-title": "U.S.", page: "113-78" };
     const cases = [
         // [type, extra data, authors, rendered, expected]
         ["report", {}, [{ literal: "DOJ" }], "{\\i{}Id.} at 5",
@@ -1959,8 +1972,62 @@ const NOID = String.fromCharCode(0x200B);
         ["legislation", {}, [], "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
         ["regulation", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
         ["treaty", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
-        ["song", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
-        ["broadcast", {}, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"]
+        ["patent", { number: "4,405,829" }, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        // "type:" in Extra overrides the item's own type, as in citeproc.
+        ["book", { note: "type: regulation" }, author, "{\\i{}Id.} at 5", "{\\i{}Id.} at 5"],
+        // Never cited by author, even when one is set.
+        ["interview", {}, author, "{\\i{}Id.} at 5",
+            "Short, {\\i{}supra} note 1, at 5"],
+        ["personal_communication", {}, author, "{\\i{}Id.}",
+            "Short, {\\i{}supra} note 1"],
+        ["motion_picture", {}, author, "{\\i{}Id.} at 1:02:15",
+            "{\\scaps Short}, {\\i{}supra} note 1, at 1:02:15"],
+        ["speech", {}, author, "{\\i{}Id.} at 5",
+            "Doe, {\\i{}supra} note 1, at 5"],
+        ["speech", {}, [], "{\\i{}Id.} at 5",
+            "Short, {\\i{}supra} note 1, at 5"],
+        // A book's volume precedes the author or title; other types' doesn't.
+        ["book", { volume: "2" }, author, "{\\i{}Id.} at 12",
+            "2 {\\scaps Doe}, {\\i{}supra} note 1, at 12"],
+        ["book", { volume: "2-3" }, author, "{\\i{}Id.}",
+            "2\\uc0\\u8211{}3 {\\scaps Doe}, {\\i{}supra} note 1"],
+        ["book", { volume: "2" }, [], "{\\i{}Id.} at 12",
+            "2 {\\scaps Short}, {\\i{}supra} note 1, at 12"],
+        ["chapter", { volume: "2" }, author, "{\\i{}Id.}",
+            "Doe, {\\i{}supra} note 1"],
+        // Podcasts: author, else host, else container, else series title.
+        ["song", { host: [{ family: "Epps" }] }, author, "{\\i{}Id.} at 12:34",
+            "{\\scaps Doe}, {\\i{}supra} note 1, at 12:34"],
+        ["broadcast", { host: [{ family: "Epps" }, { family: "Baude" }], "container-title": "C" }, [],
+            "{\\i{}Id.} at 1:02:15 (noting X)",
+            "{\\scaps Epps & Baude}, {\\i{}supra} note 1, at 1:02:15 (noting X)"],
+        ["broadcast", { note: "host: Epps || Daniel" }, [], "{\\i{}Id.}",
+            "{\\scaps Epps}, {\\i{}supra} note 1"],
+        ["broadcast", { "container-title": "Strict Scrutiny", "collection-title": "S" }, [],
+            "{\\i{}Id.}", "{\\scaps Strict Scrutiny}, {\\i{}supra} note 1"],
+        ["broadcast", { "collection-title": "The <i>Erie</i> Show" }, [], "{\\i{}Id.}",
+            "{\\scaps The {\\i{}Erie} Show}, {\\i{}supra} note 1"],
+        ["broadcast", {}, [], "{\\i{}Id.}", "{\\i{}supra} note 1"],
+        // A particle Zotero split off the family name comes back.
+        ["book", {}, [{ family: "Gogh", "non-dropping-particle": "van" }], "{\\i{}Id.}",
+            "{\\scaps van Gogh}, {\\i{}supra} note 1"],
+        // Pincites that don't start with a digit are not repeated.
+        ["article-newspaper", {}, author, "{\\i{}Id.} at A1",
+            "Doe, {\\i{}supra} note 1, at A1"],
+        // Unreported cases (docket number set).
+        ["legal_case", WL, [], "{\\i{}Id.} at *3-4 (noting X)",
+            "{\\i{}Short}, 2020 WL 123456, at *3-4 (noting X)"],
+        ["legal_case", WL, [], "{\\i{}Id.}", "{\\i{}Short}, 2020 WL 123456"],
+        ["legal_case", WL, [], "{\\i{}Id.} at *3 (overruling id.)",
+            "{\\i{}Short}, 2020 WL 123456, at *3 (overruling id.)"],
+        ["legal_case", { number: "20-123" }, [], "{\\i{}Id.} at 3 (slip op.)",
+            "{\\i{}Short}, slip op. at 3 (slip op.)"],
+        ["legal_case", { number: "20-123" }, [], "{\\i{}Id.} (citing id.)",
+            "{\\i{}Short}, No. 20-123 (citing id.)"],
+        // Reported cases: the first page stands in for a missing pincite.
+        ["legal_case", US, [], "{\\i{}Id.}", "{\\i{}Short}, 410 U.S. 113"],
+        ["legal_case", US, [], "{\\i{}Id.} at 120\\uc0\\u8211{}21 (citing id.)",
+            "{\\i{}Short}, 410 U.S. at 120\\uc0\\u8211{}21 (citing id.)"]
     ];
     const savedEvent = BCF.diag.event;
     cases.forEach(([type, extra, authors, rendered, expected], i) => {
@@ -1968,7 +2035,8 @@ const NOID = String.fromCharCode(0x200B);
             undefined, authors, Object.assign({ type }, extra));
         const flagged = mk();
         flagged.prefix = NOID;
-        if (/ at 5/.test(rendered)) flagged.locator = "5";
+        const pin = / at ([^ ]+)/.exec(rendered);
+        if (pin) flagged.locator = pin[1].replace("\\uc0\\u8211{}", "-");
         const run = buildRun({ 1: citation(1, [mk()]), 2: citation(3, [flagged]) });
         const events = [];
         BCF.diag.event = (name, detail) => events.push(name + " " + detail);
@@ -1984,6 +2052,42 @@ const NOID = String.fromCharCode(0x200B);
         assert.strictEqual(go(out), out, type);
         BCF.diag.event = savedEvent;
     });
+}
+
+{
+    // Types the style never cites by author are authorless everywhere: no
+    // same-author bucket, no hereinafter, no author prefix.
+    ["bill", "interview", "personal_communication", "patent", "motion_picture"].forEach((type) => {
+        const data = { type, title: "T", author: [{ family: "Doe" }] };
+        assert.strictEqual(BCF.cite.citesAuthor(data), false, type);
+        assert.strictEqual(BCF.cite.authorKey(data), "", type);
+        assert.strictEqual(BCF.features.hereinafter._authorPrefix(data), "", type);
+        const a = cit("NA1" + type, "Doe", "One", "Work One", undefined, undefined, { type });
+        const b = cit("NA2" + type, "Doe", "Two", "Work Two", undefined, undefined, { type });
+        const run = buildRun({ 1: citation(1, [a, b]), 2: citation(2, [a, b]), 3: citation(3, [a, b]) });
+        assert.strictEqual(run.eligibleKeys.size, 0, type);
+    });
+    assert.strictEqual(BCF.cite.citesAuthor({ type: "speech" }), true);
+    assert.strictEqual(BCF.cite.authorKey({ type: "speech", author: [{ family: "Doe" }] }), "doe");
+
+    // ...but two films with one title and different directors stay two works
+    // when looking up the first note.
+    const film = (id, family) => cit(id, family, undefined, "Casablanca",
+        undefined, undefined, { type: "motion_picture" });
+    const run = buildRun({ 1: citation(1, [film("F1", "Curtiz")]), 2: citation(4, [film("F2", "Other")]) });
+    assert.strictEqual(BCF.run.firstNoteFor(run, film("F2", "Other")), 4);
+}
+
+{
+    // statute-year keeps the year of a regulation entered as a Statute item
+    // with "type: regulation" in Extra (Rule 14.2 requires it).
+    const reg = cit("RG1", null, undefined, "Clean Power Rule of 2010", undefined, [],
+        { type: "legislation" });
+    const text = "Clean Power Rule of 2010, 17 C.F.R. \\uc0\\u167{} 240 (2010)";
+    const go = () => BCF.features.statuteYear.rewriteText(text, { citationItems: [reg] }, null);
+    assert.strictEqual(go(), text.replace(" (2010)", ""));
+    reg.itemData.note = "type: regulation";
+    assert.strictEqual(go(), text);
 }
 
 {
