@@ -5,7 +5,7 @@ prefix in each section header identifies which plugin shipped.
 
 ## bluebook-citations-fixer
 
-### Unreleased
+### v1.3.6 — 2026-12-25
 
 - **Typefaces now match the style for every item type.** A single "book-like"
   test picked small caps or italics for both the author and the title in
