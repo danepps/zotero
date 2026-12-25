@@ -7,12 +7,10 @@
 //   Subsequent cite:    rewrite "Author, supra note N"
 //                       to       "Author, <i>Short Title</i>, supra note N"
 //
-// For book-like items the author surname and short title are rendered in
-// large-and-small capitals (`{\scaps ...}`) instead of italics, per Bluebook
-// rules 15.1 and 16. "Et al." remains italic in both cases. Chapters are an
-// exception: the chapter title itself is italic (only the containing book
-// takes small caps under Rule 15.5/B14), so a hereinafter that names the
-// chapter is rendered like an article.
+// The author names and the short title each take the typeface the companion
+// style gives them in its own cites (BCF.cite.authorFont / titleFont): small
+// caps for both in a book or report, roman author with an italic title for an
+// article or chapter, all roman for an unpublished manuscript.
 //
 // Operates on the RTF string Zotero is about to write for a single cluster.
 // Multi-item clusters ("A; B") are split on "; " so each hereinafter lands
@@ -68,11 +66,8 @@ BCF.features.hereinafter = {
             }
 
             var seg = segments[j];
-            // Chapters take italics, not small caps — see header comment.
-            var isBook = BCF.cite.isBookLike(data) &&
-                BCF.cite.itemType(data) !== "chapter";
             var newSeg = BCF.features.hereinafter._rewriteSegment(
-                seg.text, item, data, shortTitle, isBook
+                seg.text, item, data, shortTitle
             );
             if (newSeg !== null && newSeg !== seg.text) {
                 seg.text = newSeg;
@@ -94,7 +89,7 @@ BCF.features.hereinafter = {
         return out;
     },
 
-    _rewriteSegment: function (segRtf, citItem, itemData, shortTitle, isBook) {
+    _rewriteSegment: function (segRtf, citItem, itemData, shortTitle) {
         // Dispatch: subsequent-cite path (by citeproc position OR text-match
         // on "supra note", since citeproc sometimes reports position=0 for
         // short-form cites) vs. first-cite path.
@@ -102,18 +97,23 @@ BCF.features.hereinafter = {
             BCF.features.hereinafter._hasSupraNote(segRtf);
 
         if (isSubsequent) {
-            return BCF.features.hereinafter._rewriteSubsequent(segRtf, itemData, shortTitle, isBook, citItem);
+            return BCF.features.hereinafter._rewriteSubsequent(segRtf, itemData, shortTitle, citItem);
         }
-        return BCF.features.hereinafter._rewriteFirst(segRtf, itemData, shortTitle, isBook, citItem);
+        return BCF.features.hereinafter._rewriteFirst(segRtf, itemData, shortTitle, citItem);
     },
 
-    // RTF fragment for the short title: small caps for books, italics
-    // otherwise. Embedded <i>/<em> markup in the title field is rendered
-    // with citeproc-style flip-flop (roman inside italics, italic inside
-    // small caps) rather than flattened into the surrounding style.
-    _titleFrag: function (itemData, isBook) {
+    // RTF fragment for the short title, in the typeface the style uses for
+    // this item's title. Embedded <i>/<em> markup in the title field is
+    // rendered with citeproc-style flip-flop (roman inside italics, italic
+    // inside small caps or roman) rather than flattened into the surrounding
+    // style.
+    _titleFrag: function (itemData) {
         var segs = BCF.cite.titleSegments(BCF.cite.shortTitleRaw(itemData));
-        return isBook ? BCF.rtf.smallCapsTitle(segs) : BCF.rtf.italicTitle(segs);
+        switch (BCF.cite.titleFont(itemData)) {
+            case "smallcaps": return BCF.rtf.smallCapsTitle(segs);
+            case "roman": return BCF.rtf.romanTitle(segs);
+            default: return BCF.rtf.italicTitle(segs);
+        }
     },
 
     _hasSupraNote: function (rtf) {
@@ -124,7 +124,7 @@ BCF.features.hereinafter = {
         return /\bid\./i.test(BCF.rtf.plainish(rtf));
     },
 
-    _rewriteFirst: function (segRtf, itemData, shortTitle, isBook, citItem) {
+    _rewriteFirst: function (segRtf, itemData, shortTitle, citItem) {
         var plain = BCF.rtf.plainish(segRtf);
         // Idempotency: already has "[hereinafter ...<shortTitle>...]" (loose).
         // Matches both the legacy form ("[hereinafter <ShortTitle>]") and the
@@ -141,8 +141,8 @@ BCF.features.hereinafter = {
 
         // Inline RTF. setText wraps the whole string in {\rtf ...} if
         // needed; inline groups are fine.
-        var authorPrefix = BCF.features.hereinafter._authorPrefix(itemData, isBook);
-        var titleFrag = BCF.features.hereinafter._titleFrag(itemData, isBook);
+        var authorPrefix = BCF.features.hereinafter._authorPrefix(itemData);
+        var titleFrag = BCF.features.hereinafter._titleFrag(itemData);
         var inside = (authorPrefix ? authorPrefix + ", " : "") + titleFrag;
         var bracket = " [hereinafter " + inside + "]";
 
@@ -173,24 +173,28 @@ BCF.features.hereinafter = {
         return segRtf + bracket;
     },
 
-    // Bluebook short-form author rendering (rule 15.1, applied inside the
-    // hereinafter bracket): single surname, "X & Y" for two authors, and
-    // "X et al." (with italicized "et al.") for three or more. For books the
-    // surname(s) are rendered in large-and-small caps; "et al." stays italic.
-    _authorPrefix: function (itemData, isBook) {
-        var surnames = BCF.cite.surnames(itemData);
-        if (!surnames.length) return "";
-        var name = isBook ? BCF.rtf.smallCaps : BCF.rtf.escape;
-        if (surnames.length === 1) return name(surnames[0]);
-        if (surnames.length === 2) {
-            return isBook
-                ? BCF.rtf.smallCaps(surnames[0] + " & " + surnames[1])
-                : BCF.rtf.escape(surnames[0]) + " & " + BCF.rtf.escape(surnames[1]);
-        }
-        return name(surnames[0]) + " " + BCF.rtf.italic("et al.");
+    // Short-form author names, exactly as the style renders them in a supra
+    // cite (its et-al-subsequent-min is 4): "A", "A & B", "A, B & C", and
+    // "A et al." for four or more. "et al." is not italicized; it takes the
+    // author's own typeface (Rule 15.1), inside the same small-caps group
+    // when there is one.
+    _authorPrefix: function (itemData) {
+        var names = BCF.features.hereinafter._listNames(BCF.cite.surnames(itemData));
+        if (!names) return "";
+        return BCF.cite.authorFont(itemData) === "smallcaps"
+            ? BCF.rtf.smallCaps(names)
+            : BCF.rtf.escape(names);
     },
 
-    _rewriteSubsequent: function (segRtf, itemData, shortTitle, isBook, citItem) {
+    _listNames: function (surnames) {
+        var n = surnames.length;
+        if (!n) return "";
+        if (n === 1) return surnames[0];
+        if (n <= 3) return surnames.slice(0, -1).join(", ") + " & " + surnames[n - 1];
+        return surnames[0] + " et al.";
+    },
+
+    _rewriteSubsequent: function (segRtf, itemData, shortTitle, citItem) {
         var plain = BCF.rtf.plainish(segRtf);
         // Idempotency: short title already appears before "supra note".
         var beforeSupra = new RegExp(
@@ -199,7 +203,7 @@ BCF.features.hereinafter = {
         );
         if (beforeSupra.test(plain)) return null;
 
-        var titleFrag = BCF.features.hereinafter._titleFrag(itemData, isBook);
+        var titleFrag = BCF.features.hereinafter._titleFrag(itemData);
 
         // Find ", supra note" in the plainish projection, insert before it
         // in the RTF at the equivalent offset.

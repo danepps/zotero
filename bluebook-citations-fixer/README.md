@@ -13,7 +13,7 @@ that are awkward or impossible to express cleanly in CSL alone.
 
 ## Install
 
-Download [Bluebook_Citations_Fixer_v1.3.5.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.5/Bluebook_Citations_Fixer_v1.3.5.xpi)
+Download [Bluebook_Citations_Fixer_v1.3.6.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.6/Bluebook_Citations_Fixer_v1.3.6.xpi)
 and install it via **Zotero → Tools → Plugins → gear menu → Install Plugin From File**.
 
 > 💡 Pairs with [Bluebook Signals](../bluebook-signals/README.md) —
@@ -64,11 +64,15 @@ and install it via **Zotero → Tools → Plugins → gear menu → Install Plug
     `supra note`
   - Only fires when the work actually has a subsequent cite — no
     `[hereinafter Short]` tags on works that are never referenced again
-  - Book-like items render the author surname and short title in
-    large-and-small caps per Bluebook rules 15.1, 16, and B14; chapters
-    are the exception and render like articles (italic title, roman author)
-    since only the containing book takes small caps under Rule 15.5/B14;
-    "et al." stays italic
+  - Author names and short titles use the same typefaces as the Epps style:
+    large-and-small caps for books and reports; a roman author with an
+    italic title for articles, chapters, webpages, and numbered working
+    papers; all roman for speeches, unpublished manuscripts, and theses
+  - Films, interviews, letters, bills, and patents are never grouped by
+    author, because the style never cites one for them
+  - Up to three authors are listed (`A, B & C`); four or more become
+    `A et al.`, with "et al." not italicized — as in the style's own `supra`
+    cites
   - `Id.` cites, including signal-prefixed forms such as `See id.`, are
     never given a `[hereinafter ...]` tag
   - Editing a short title in the Zotero library is picked up on the next
@@ -90,16 +94,21 @@ and install it via **Zotero → Tools → Plugins → gear menu → Install Plug
   settings (under *Omit Author*) flags a cite whose immediately preceding
   same-source citation is hand-typed — invisible to Zotero, which then
   wrongly renders the cite as `Id.` When flagged, the plugin rewrites that
-  `Id.` into the correct Bluebook short form: `Author, supra note N` for
-  secondary sources (italic *supra*; the hereinafter rule adds the short
-  title when the author is ambiguous; authorless works are cited by title),
-  or `Short, Vol Reporter at Pincite` for cases. Only the `Id. [at pincite]`
-  span is replaced — signals you typed before it and suffixes after it (e.g.
-  an explanatory parenthetical) are preserved, and multi-pincites like
-  `Id. at 12, 15` come through whole. The flag is invisible and persists
-  across refreshes. First-cite long forms, statutes, cases missing the
-  reporter/volume, and documents without footnote numbering are detected and
-  left untouched.
+  `Id.` into the correct Bluebook short form: `Short, Vol Reporter at
+  Pincite` for cases (`Short, 2020 WL 123456, at *3` or `Short, slip op. at 3`
+  when a docket number marks the case as unreported), or `Author, supra note N`
+  for books (`2 Author, supra note N` for a volume of a set), articles,
+  reports, webpages, blog posts, working papers, theses, podcasts (by host or
+  show name), films, interviews and letters (by title), and other secondary
+  sources
+  (italic *supra*; the hereinafter rule adds the short title when the author
+  is ambiguous; authorless works are cited by title). Only the `Id.` is
+  replaced — signals you typed before it and suffixes after it (e.g. an
+  explanatory parenthetical) are preserved, and pincites like `12, 15`, `*3`,
+  or a `1:02:15` timestamp come through whole. The flag is invisible and
+  persists across refreshes. First-cite long forms, statutes, bills,
+  regulations, treaties, patents, reported cases missing the reporter/volume,
+  and documents without footnote numbering are detected and left untouched.
 - **Style gate.** The plugin always runs under the Epps Bluebook style and its
   experimental variant — that's hard-wired, so it can never accidentally go
   dormant under your own styles. Under every other style it stays inactive
@@ -125,13 +134,55 @@ only — Word and LibreOffice work; Google Docs is not yet supported.
 
 ## Latest Released Version
 
-- `1.3.5`
-- Git tag: `bluebook-citations-fixer-v1.3.5`
-- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.5.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.5/Bluebook_Citations_Fixer_v1.3.5.xpi)
+- `1.3.6`
+- Git tag: `bluebook-citations-fixer-v1.3.6`
+- GitHub release asset: [Bluebook_Citations_Fixer_v1.3.6.xpi](https://github.com/danepps/zotero/releases/download/bluebook-citations-fixer-v1.3.6/Bluebook_Citations_Fixer_v1.3.6.xpi)
 
 ## Release History
 
 See [`../CHANGELOG.md`](../CHANGELOG.md) for the full history. Recent releases:
+
+### v1.3.6
+
+- **Typefaces now match the style for every item type.** A single "book-like"
+  test picked small caps or italics for both the author and the title in
+  `[hereinafter ...]` brackets, injected short titles, and "Break id." short
+  forms. Reports came out roman and italic instead of small caps, manuscripts
+  came out in small caps instead of roman, and encyclopedia entries got a
+  small-caps author and title. Author and title are now classified separately
+  (`BCF.cite.authorFont` / `titleFont`), mirroring `BluebookDSEStyle.csl`.
+- **Author lists match the style's own `supra` cites.** Three authors are
+  listed (`Epps, Nelson & Ortman`) instead of being cut to "et al.", and
+  "et al." for four or more is no longer italicized; for books and reports it
+  sits inside the small caps.
+- **"Break id." works on more sources.** Reports, webpages, blog posts,
+  working papers and preprints, theses, and generic items were silently
+  skipped, leaving the wrong `Id.` in place. They now get
+  `Author, supra note N`. Statutes, bills, regulations, treaties, and patents
+  are still left as rendered.
+- **"Break id." on podcasts** gives the show name in small caps (podcaster, else
+  the show or series title): `Epps, supra note 1, at 1:02:15`.
+- **"Break id." keeps a book's volume:** `2 Wright, supra note 1, at 12`.
+- **"Break id." on unreported cases.** A case with a docket number now gets
+  `Doe, 2020 WL 123456, at *3`, or `Doe, slip op. at 3` with no reporter. Before,
+  the page was missing and a star pincite was repeated (`2020 WL at *3 at *3`).
+- **"Break id." on a reported case with no pincite** ends with the first page
+  (`Roe, 410 U.S. 113`) instead of the bare reporter, as in the style.
+- **Films, interviews, letters, bills, and patents are treated as authorless**,
+  as in the style: films, interviews, and letters are short-cited by title, and
+  none of these is grouped by author for hereinafter. Interview, letter, and
+  speech titles are roman.
+- **Pincites that don't start with a digit** (`A1`, `xii`, `*3`) are no longer
+  repeated by "Break id."
+- **Name particles are kept** in short forms (`van Gogh`, not `Gogh`).
+- **Apostrophe after an italicized word in a title** (*Erie*'s) no longer turns
+  into an opening quote, which also made each refresh add a second
+  `[hereinafter ...]`.
+- **Regulations keep their year.** A Statute item with `type: regulation` in
+  Extra is no longer subject to the statute-name year rule.
+- **"Break id." on a forthcoming article** no longer repeats the pincite: the
+  result is `supra note N (manuscript at 5)`, not
+  `supra note N, at 5 (manuscript at 5)`.
 
 ### v1.3.5
 

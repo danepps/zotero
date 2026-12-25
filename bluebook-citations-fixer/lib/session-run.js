@@ -307,9 +307,11 @@ BCF.run.shouldUseHereinafter = function (ctx, citItem) {
 
 // Author+title signature for an itemData. Lets two cites of the same source
 // that resolve to different item keys still be recognized as the same work.
+// Uses the author even for types the style cites without one, so two different
+// films with one title stay two works.
 BCF.run._sigFor = function (data) {
     if (!data) return "";
-    var ak = BCF.cite.authorKey(data);
+    var ak = BCF.cite.shortNames(data, "author").join("|").toLowerCase();
     var title = BCF.cite.fullTitle(data).toLowerCase().replace(/\s+/g, " ").trim();
     if (!ak && !title) return "";
     return ak + "||" + title;
